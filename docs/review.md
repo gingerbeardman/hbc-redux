@@ -127,6 +127,27 @@ ideas for a networking cIOS: [research/ios-tcp.md](research/ios-tcp.md);
 reproduce with `tests/wii/wii_port_outage.py`. Next step: an elevated
 `pktmon` capture during an outage.
 
+Since then, two much longer outages after HBC sat idle, on 2026-11-12:
+
+- 192.168.1.224, HBC 1.16.6: about 11 minutes, until Reload HBC at +707 s.
+  It was a relaunch boot: listening at +6.8 s, the gateway's first probe
+  answered in 1,232 ms (usually 68 ms), then nothing logged: the link stayed
+  5 and every 15 s probe was answered. `hbc.py` timed out on port 4299 while
+  ping from the Mac worked. The next session answered at once.
+- 192.168.1.247, HBC 1.16.4: about 10 minutes after the end of a 20-round
+  stress run, until a reload at +606 s. Same picture.
+
+So idling triggers it too, not only rapid requests, and it can last far
+longer than 190 s. HBC sees nothing, because nothing it checks goes through
+its own listener. 1.16.7 tries a self-check (`loader.c`, `selfcheck_poll`):
+while idle, a connect to HBC's own address and port that the accept loop
+must take within 3 s: the first 10 s after the start, then 60 s after the
+last check or real connection. A failure (once one has passed since the
+start) gets a fresh listener, and a second one in a row Restart network.
+Not known yet whether a connect from the Wii to itself goes through the
+path that stalls. Test: leave each Wii idle in HBC for 15 minutes, then
+connect, and look for "Self-check:" lines in `sd:/hbc-network.log`.
+
 ### More keyboard keys
 
 The keyboard works but needs a lot more bindings to feel right (Monty,

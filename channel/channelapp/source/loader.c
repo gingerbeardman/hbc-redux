@@ -246,6 +246,8 @@ static void discover_stop(void) {
 }
 
 static void netprobe_close (void);
+static void selfcheck_close (void);
+static unsigned since_up_ms (void);
 
 // Restart and stop requests, read by the worker even while a busy start
 // holds its mutex: the menu never waits on that mutex for them.
@@ -279,6 +281,7 @@ static void tcp_net_deinit (const char *reason, int *listener) {
 	// because net_close() waits on IOS too.
 	discover_stop();
 	netprobe_close();
+	selfcheck_close();
 	if (listener && *listener >= 0) {
 		net_close(*listener);
 		*listener = -1;
@@ -609,6 +612,139 @@ static void keepalive_send (void) {
 		keepalive_drop();
 }
 
+// The self-check (1.16.7): while HBC is idle, every SELFCHECK_PERIOD_MS a
+// non-blocking TCP connect to its own address and port, which the accept
+// loop must take within SELFCHECK_TIMEOUT_MS. On 2026-11-12 two Wiis left
+// idle in HBC (192.168.1.224 for 11 minutes, 192.168.1.247 for about 10)
+// stopped answering connections to port 4299 while ping and HBC's gateway
+// probe still worked, until Reload HBC (docs/review.md, "Port 4299 goes
+// dark"). Nothing else HBC checks goes through its own listener.
+//
+// A check that fails counts only once one has passed since the start (an
+// IOS that will not connect to itself is never acted on). The first failure
+// in a row gets a fresh listener (net_relisten), the second Restart network.
+// A transfer abandons a check in flight. Once a check has passed, every
+// real connection moves the next one SELFCHECK_PERIOD_MS on (it shows the
+// listener works); before that, they do not, so the first check runs
+// SELFCHECK_FIRST_MS after the start even with a client polling HBC every
+// few seconds (`hbc.py log` on the Mac: 83 connections in 2.5 minutes).
+#define SELFCHECK_FIRST_MS 10000
+#define SELFCHECK_PERIOD_MS 60000
+#define SELFCHECK_TIMEOUT_MS 3000
+enum { SELFCHECK_NONE, SELFCHECK_RELISTEN, SELFCHECK_RESTART };
+static s32 selfcheck_fd = -1;
+static u64 selfcheck_started, selfcheck_polled, selfcheck_next;
+static bool selfcheck_trusted, selfcheck_connected;
+static u32 selfcheck_fails, selfcheck_passes;
+
+static void selfcheck_close (void) {
+	if (selfcheck_fd >= 0) {
+		net_close(selfcheck_fd);
+		selfcheck_fd = -1;
+	}
+}
+
+static void selfcheck_later (void) {
+	selfcheck_next = gettime() + millisecs_to_ticks(SELFCHECK_PERIOD_MS);
+}
+
+// A real connection: the listener works, once a check has shown that a
+// connection from HBC to itself works too.
+static void selfcheck_client (void) {
+	if (selfcheck_trusted && selfcheck_fd < 0)
+		selfcheck_later();
+}
+
+// A start: nothing trusted yet.
+static void selfcheck_begin (void) {
+	selfcheck_close();
+	selfcheck_trusted = false;
+	selfcheck_fails = 0;
+	selfcheck_passes = 0;
+	selfcheck_next = gettime() + millisecs_to_ticks(SELFCHECK_FIRST_MS);
+}
+
+static void selfcheck_addr (struct sockaddr_in *sa) {
+	memset(sa, 0, sizeof(*sa));
+	sa->sin_family = AF_INET;
+	sa->sin_len = sizeof(*sa);
+	sa->sin_port = htons(LD_TCP_PORT);
+	sa->sin_addr.s_addr = net_ip;
+}
+
+// The accept loop took the check's connection.
+static void selfcheck_pass (void) {
+	unsigned ms = (unsigned) ticks_to_millisecs(gettime() - selfcheck_started);
+
+	selfcheck_close();
+	if (!selfcheck_trusted || selfcheck_fails)
+		netdiag_event("Self-check: own listener answers in %u ms%s", ms,
+			selfcheck_fails ? ", after a fresh listener" : "");
+	selfcheck_trusted = true;
+	selfcheck_fails = 0;
+	selfcheck_passes++;
+	selfcheck_later();
+}
+
+static int selfcheck_fail (s32 res) {
+	selfcheck_close();
+	selfcheck_later();
+	if (!selfcheck_trusted) {
+		if (!selfcheck_passes && !selfcheck_fails++)
+			netdiag_event("Self-check: no answer (%d) before one ever passed: not acted on",
+				(int) res);
+		return SELFCHECK_NONE;
+	}
+	selfcheck_fails++;
+	netdiag_event("Self-check: own listener silent (%d, %s), %u in a row, idle %u ms since the start",
+		(int) res, selfcheck_connected ? "connected, never accepted" : "no connection",
+		(unsigned) selfcheck_fails, since_up_ms());
+	return selfcheck_fails >= 2 ? SELFCHECK_RESTART : SELFCHECK_RELISTEN;
+}
+
+// Every pass of the idle accept loop.
+static int selfcheck_poll (bool busy) {
+	struct sockaddr_in sa;
+	u64 now = gettime();
+	s32 res;
+
+	if (busy) {
+		if (selfcheck_fd >= 0) {
+			selfcheck_close();
+			selfcheck_later();
+		}
+		return SELFCHECK_NONE;
+	}
+	if (selfcheck_fd < 0) {
+		if (now < selfcheck_next || !net_ip)
+			return SELFCHECK_NONE;
+		selfcheck_fd = nonblocking_socket(SOCK_STREAM);
+		if (selfcheck_fd < 0) {
+			res = selfcheck_fd;
+			selfcheck_fd = -1;
+			selfcheck_connected = false;
+			return selfcheck_fail(res);
+		}
+		selfcheck_started = now;
+		selfcheck_polled = 0;
+		selfcheck_connected = false;
+	}
+	if (ticks_to_millisecs(now - selfcheck_polled) < PROBE_POLL_MS)
+		return SELFCHECK_NONE;
+	selfcheck_polled = now;
+	if (!selfcheck_connected) {
+		selfcheck_addr(&sa);
+		res = net_connect(selfcheck_fd, (struct sockaddr *) &sa, sizeof(sa));
+		if (res == 0 || res == -EISCONN)
+			selfcheck_connected = true;
+		else if (res != -EINPROGRESS && res != -EALREADY)
+			return selfcheck_fail(res);
+	}
+	if (ticks_to_millisecs(now - selfcheck_started) >= SELFCHECK_TIMEOUT_MS)
+		return selfcheck_fail(-ETIMEDOUT);
+	return SELFCHECK_NONE;
+}
+
 static void netprobe_close (void) {
 	if (probe_fd >= 0) {
 		net_close(probe_fd);
@@ -729,6 +865,8 @@ static s32 net_relisten (int *s, u32 *mask, const char *why, bool discovery) {
 	}
 	discover_stop();
 	netprobe_close();
+	selfcheck_close();
+	selfcheck_later();
 	for (;;) {
 		if (tcp_stop || tcp_restart)
 			return -ECANCELED;
@@ -963,6 +1101,7 @@ static void * ld_tcp_func (void *arg) {
 			trace_changes = 0;
 			trace_next_ms = 0;
 			trace_done = false;
+			selfcheck_begin();
 			netinit_up();
 			{
 				s32 ncd, link = ncd_link_status(&ncd);
@@ -1105,6 +1244,26 @@ static void * ld_tcp_func (void *arg) {
 					break;
 				}
 			}
+			// The listener itself (selfcheck_poll).
+			if (!lost) {
+				switch (selfcheck_poll(busy)) {
+				case SELFCHECK_RELISTEN: {
+					s32 res = net_relisten(&s, &mask, "Self-check: own listener silent", true);
+
+					if (res == -ECANCELED)
+						continue;
+					if (res < 0)
+						lost = "Self-check: the fresh listener failed";
+					break;
+				}
+				case SELFCHECK_RESTART:
+					lost = "Self-check: own listener still silent";
+					hlog("Network: HBC's own port silent, restarting the network\n");
+					break;
+				default:
+					break;
+				}
+			}
 			if (lost) {
 				// Restart network, as HOME > HBC > Restart network. A failed
 				// start then retries with the backoff in this IOS; after a
@@ -1116,7 +1275,9 @@ static void * ld_tcp_func (void *arg) {
 				watch_inits = 0;
 				watch_lost_at = gettime();
 				netrecovery_request();
-				tcp_net_deinit(strncmp(lost, "Watch", 5) ? "Probe restart" : "Watch restart", &s);
+				selfcheck_close();
+				tcp_net_deinit(!strncmp(lost, "Watch", 5) ? "Watch restart" :
+					!strncmp(lost, "Self", 4) ? "Self-check restart" : "Probe restart", &s);
 				ta->state = LDTCPS_UNINITIALIZED;
 				ta->cmd = LDTCPCMD_INIT;
 				continue;
@@ -1172,6 +1333,13 @@ static void * ld_tcp_func (void *arg) {
 
 				continue;
 			}
+
+			if (selfcheck_fd >= 0 && sa.sin_addr.s_addr == net_ip) {
+				net_close(sn);
+				selfcheck_pass();
+				continue;
+			}
+			selfcheck_client();
 
 			if ((sa.sin_addr.s_addr & 0xffff0000) != mask) {
 				gprintf ("non local ip (%x)\n", sa.sin_addr.s_addr);

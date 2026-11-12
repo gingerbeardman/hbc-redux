@@ -5,6 +5,7 @@ results for each version are in [docs/history/](docs/history/).
 
 ## 1.16 ([details](docs/history/1.16.md))
 
+- **1.16.7** (2026-11-12): while idle, HBC checks every minute that its own port still takes a connection, and gets a fresh listener, then Restart network, when it does not (two idle Wiis went dark on port 4299 for about 10 minutes)
 - **1.16.6** (2026-11-12): a network start after an app gets 8 s, not 20 s, before the fresh-IOS relaunch (a start that never finishes followed 1 in 4 returns on one Wii)
 - **1.16.5** (2026-11-12): a network start that fails after an app relaunches at once, before its cleanup and without the countdown (about 77 s down to about 30 s); the settle hold no longer fails a link that was up the whole time
 - **1.16.4** (2026-11-12): HBC holds the link 3.5 s before listening (a drop at +3 s on the second Wii got past 2.5 s); a network that never settled relaunches at once, without the countdown
