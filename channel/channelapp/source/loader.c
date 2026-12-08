@@ -247,6 +247,7 @@ static void discover_stop(void) {
 
 static void netprobe_close (void);
 static void selfcheck_close (void);
+static void clients_flush (bool force);
 static unsigned since_up_ms (void);
 
 // Restart and stop requests, read by the worker even while a busy start
@@ -282,6 +283,7 @@ static void tcp_net_deinit (const char *reason, int *listener) {
 	discover_stop();
 	netprobe_close();
 	selfcheck_close();
+	clients_flush(true);
 	if (listener && *listener >= 0) {
 		net_close(*listener);
 		*listener = -1;
@@ -314,6 +316,12 @@ static volatile bool net_relaunch_gateway;
 // a fast start that failed: main() relaunches at once, without the
 // countdown.
 static volatile bool net_relaunch_now;
+// The last start ended KD_ERR_CONFIG_NETWORK_AS_ERRNO (1.16.8): the Wi-Fi
+// did not find or join the access point. loader_signal_threads() then
+// retries in this IOS, 5 s apart and up to 30 s, rather than 2 s up to 32 s;
+// the fresh-IOS relaunch for it is gone. Cleared by a start that ends any
+// other way.
+static volatile bool net_unjoinable;
 
 bool loader_take_net_relaunch_now (void) {
 	u32 level;
@@ -388,6 +396,39 @@ static s32 ncd_link_status (s32 *ncd_result) {
 	if (*ncd_result)
 		return *ncd_result < 0 ? *ncd_result : -*ncd_result;
 	return (s32) io.out[1];
+}
+
+// A start that ends -EMFILE (1.16.8) is not out of descriptors. libogc
+// (3.1.0, network_wii.c, net_init_chain states 6-8) passes the result word of
+// /dev/net/kd/request ioctl 6, NWC24 startup, through its socket-error table,
+// where entry 33 is EMFILE: KD said -33, NWC24_ERR_CONFIG_NETWORK in the SDK,
+// and libogc drops KD's second word. 880 of the starts in 192.168.1.224's
+// logs (2026-11-22 to 12-08) ended so; a fresh IOS fixed 19 of 318 and a
+// retry in the same IOS 17 of 498, and it cleared with time (docs/review.md).
+// This asks KD again and logs both words raw, with NCD's link status. It
+// sends no cleanup (ioctl 7): it reports, it does not change what IOS does.
+#define KD_ERR_CONFIG_NETWORK_AS_ERRNO (-EMFILE)
+static void kd_startup_report (void) {
+	static char path[] ATTRIBUTE_ALIGN(32) = "/dev/net/kd/request";
+	static u32 out[8] ATTRIBUTE_ALIGN(32);
+	s32 fd, res, ncd, link;
+
+	link = ncd_link_status(&ncd);
+	fd = IOS_Open(path, 0);
+	if (fd < 0) {
+		netdiag_event("KD: open %d; NCD link %d (%s), result %d", (int) fd,
+			(int) link, netwatch_link_name(link), (int) ncd);
+		return;
+	}
+	memset(out, 0, sizeof(out));
+	DCFlushRange(out, sizeof(out));
+	res = IOS_Ioctl(fd, 6, NULL, 0, out, sizeof(out));
+	DCInvalidateRange(out, sizeof(out));
+	IOS_Close(fd);
+	netdiag_event("KD: startup ioctl %d, words %d %d (0x%08x 0x%08x); NCD link %d (%s), result %d",
+		(int) res, (int) (s32) out[0], (int) (s32) out[1],
+		(unsigned) out[0], (unsigned) out[1],
+		(int) link, netwatch_link_name(link), (int) ncd);
 }
 
 // What IOS says about the network right now, for the log: NCD's link status
@@ -612,6 +653,73 @@ static void keepalive_send (void) {
 		keepalive_drop();
 }
 
+// Who connects (1.16.8): a count per address of the connections the
+// accept loop took, written to the network log once a minute when there
+// were any, so an outage of port 4299 shows who was connecting before it
+// (docs/review.md, "Port 4299 goes dark"). One line a minute, not one per
+// connection: `hbc.py log` alone connects about 40 times a minute.
+#define CLIENTS_PERIOD_MS 60000
+#define CLIENTS_MAX 4
+static struct {
+	u32 ip;
+	u16 total, silent;
+} clients[CLIENTS_MAX];
+static u16 clients_other;
+static u64 clients_since;
+
+// A connection from ip; silent when it sent no header in time.
+static void clients_note (u32 ip, bool silent) {
+	u32 i;
+
+	if (!clients_since)
+		clients_since = gettime();
+	for (i = 0; i < CLIENTS_MAX; i++) {
+		if (!clients[i].total || clients[i].ip == ip) {
+			clients[i].ip = ip;
+			clients[i].total++;
+			if (silent)
+				clients[i].silent++;
+			return;
+		}
+	}
+	clients_other++;
+}
+
+// Every pass of the accept loop: the line, once a period has passed.
+static void clients_flush (bool force) {
+	char line[160];
+	u32 i, n = 0;
+
+	if (!clients_since)
+		return;
+	if (!force && ticks_to_millisecs(gettime() - clients_since) <
+			CLIENTS_PERIOD_MS)
+		return;
+	for (i = 0; i < CLIENTS_MAX && clients[i].total; i++) {
+		u32 ip = clients[i].ip;
+
+		n += snprintf(line + n, sizeof(line) - n, "%s%u.%u.%u.%u x%u",
+				i ? ", " : "", (unsigned) (ip >> 24) & 0xff,
+				(unsigned) (ip >> 16) & 0xff, (unsigned) (ip >> 8) & 0xff,
+				(unsigned) ip & 0xff, clients[i].total);
+		if (n < sizeof(line) && clients[i].silent)
+			n += snprintf(line + n, sizeof(line) - n, " (%u silent)",
+					clients[i].silent);
+		if (n >= sizeof(line)) {
+			n = sizeof(line) - 1;
+			break;
+		}
+	}
+	if (clients_other && n < sizeof(line))
+		snprintf(line + n, sizeof(line) - n, ", others x%u", clients_other);
+	netdiag_event("Clients in %u s: %s",
+			(unsigned) (ticks_to_millisecs(gettime() - clients_since) / 1000),
+			line);
+	memset(clients, 0, sizeof(clients));
+	clients_other = 0;
+	clients_since = 0;
+}
+
 // The self-check (1.16.7): while HBC is idle, every SELFCHECK_PERIOD_MS a
 // non-blocking TCP connect to its own address and port, which the accept
 // loop must take within SELFCHECK_TIMEOUT_MS. On 2026-11-12 two Wiis left
@@ -628,6 +736,10 @@ static void keepalive_send (void) {
 // listener works); before that, they do not, so the first check runs
 // SELFCHECK_FIRST_MS after the start even with a client polling HBC every
 // few seconds (`hbc.py log` on the Mac: 83 connections in 2.5 minutes).
+// HBC_SELFCHECK 0 builds HBC without it, to compare outage rates.
+#ifndef HBC_SELFCHECK
+#define HBC_SELFCHECK 1
+#endif
 #define SELFCHECK_FIRST_MS 10000
 #define SELFCHECK_PERIOD_MS 60000
 #define SELFCHECK_TIMEOUT_MS 3000
@@ -662,6 +774,8 @@ static void selfcheck_begin (void) {
 	selfcheck_fails = 0;
 	selfcheck_passes = 0;
 	selfcheck_next = gettime() + millisecs_to_ticks(SELFCHECK_FIRST_MS);
+	if (!HBC_SELFCHECK)
+		netdiag_event("Self-check: off in this build");
 }
 
 static void selfcheck_addr (struct sockaddr_in *sa) {
@@ -708,6 +822,8 @@ static int selfcheck_poll (bool busy) {
 	u64 now = gettime();
 	s32 res;
 
+	if (!HBC_SELFCHECK)
+		return SELFCHECK_NONE;
 	if (busy) {
 		if (selfcheck_fd >= 0) {
 			selfcheck_close();
@@ -1054,7 +1170,15 @@ static void * ld_tcp_func (void *arg) {
 				// 192.168.1.224 took about 77 s, the others 58-69 s. main()
 				// leaves while the cleanup runs; loader_deinit parks a
 				// worker that is still in it.
-				relaunch_now = res != -ECANCELED && fast && !tcp_stop && !tcp_restart;
+				// KD's -33 (kd_startup_report): a fresh IOS, every few
+				// seconds, fixed it no more often than waiting in this one.
+				net_unjoinable = res == KD_ERR_CONFIG_NETWORK_AS_ERRNO;
+				if (net_unjoinable) {
+					kd_startup_report();
+					netdiag_event("Failed start: the Wi-Fi did not find or join the access point (KD -33); retrying in this IOS");
+				}
+				relaunch_now = res != -ECANCELED && fast && !tcp_stop && !tcp_restart &&
+					!net_unjoinable;
 				if (relaunch_now) {
 					hlog("Network: no connection (%d), restarting HBC\n", (int) res);
 					netdiag_event("Failed start: fresh-IOS relaunch requested, before the cleanup");
@@ -1087,6 +1211,7 @@ static void * ld_tcp_func (void *arg) {
 				continue;
 			}
 
+			net_unjoinable = false;
 			gprintf ("net_init success: %d\n", res);
 			{
 				struct in_addr ip = { net_gethostip () };
@@ -1244,6 +1369,7 @@ static void * ld_tcp_func (void *arg) {
 					break;
 				}
 			}
+			clients_flush(false);
 			// The listener itself (selfcheck_poll).
 			if (!lost) {
 				switch (selfcheck_poll(busy)) {
@@ -1348,9 +1474,11 @@ static void * ld_tcp_func (void *arg) {
 			}
 
 			if (!tcp_read_timeout (sn, buf, 16, NULL, NULL, LD_HEADER_TIMEOUT)) {
+				clients_note(sa.sin_addr.s_addr, true);
 				net_close (sn);
 				continue;
 			}
+			clients_note(sa.sin_addr.s_addr, false);
 
 			if (!memcmp(buf, "HBCV", 4)) {
 				tcp_write(sn, (const u8 *)CHANNEL_BUILD_STR,
@@ -1602,11 +1730,19 @@ void loader_signal_threads (void) {
 			// A failed start (no DHCP answer yet, the access point busy) tries
 			// again by itself, waiting 2 s, then 4, up to 32: an unattended Wii
 			// would stay off the network until Z or the network icon is pressed.
+			// After KD's -33 (net_unjoinable): 5 s, then 10, 20, 30.
 			if (!net_failed_at) {
+				u32 first = net_unjoinable ? 5000 : 2000;
+				u32 most = net_unjoinable ? 30000 : 32000;
+
 				net_failed_at = gettime ();
-				net_retry_ms = net_retry_ms ? net_retry_ms * 2 : 2000;
-				if (net_retry_ms > 32000)
-					net_retry_ms = 32000;
+				net_retry_ms = net_retry_ms ? net_retry_ms * 2 : first;
+				if (net_retry_ms < first)
+					net_retry_ms = first;
+				if (net_retry_ms > most)
+					net_retry_ms = most;
+				if (net_unjoinable)
+					netdiag_event("Retry in %u ms (KD -33)", (unsigned) net_retry_ms);
 			} else if (ticks_to_millisecs (diff_ticks (net_failed_at, gettime ())) >= net_retry_ms) {
 				net_failed_at = 0;
 				ta_tcp.cmd = LDTCPCMD_INIT;

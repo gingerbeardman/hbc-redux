@@ -116,6 +116,55 @@ busy after some returns, and whether running both Wiis at once on one
 access point makes it more likely. Trigger: HBC's log (`hbc.py log`) during
 one, to see which IOS step the start waits on.
 
+### The Wi-Fi does not find the access point: KD -33, shown as -24
+
+Seen on Matt's Wii (192.168.1.224) with HBC 1.16.7. ftpii 0.0.22 stops at
+startup with -24 and no Wi-Fi, and HBC's own start fails the same way.
+
+**-24 is not EMFILE.** In libogc 3.1.0 (`libogc/network_wii.c`,
+`net_init_chain` states 6-8), the result word of `/dev/net/kd/request`
+ioctl 6 (NWC24 startup) goes through `_net_convert_error`. That is the
+socket-error table in `libogc/ogc_sockets/soc_common.c`, and its entry 33 is
+`EMFILE`. KD said -33, which the SDK's NWC24 headers call
+`NWC24_ERR_CONFIG_NETWORK`. libogc drops KD's second word.
+
+**What the start sees.** A build with `kd_startup_report` (`loader.c`) asks
+KD again after each such failure and logs both words raw. On 2026-12-08 every
+report in an episode of more than 20 minutes was the same:
+
+    KD: startup ioctl 0, words -33 -48 (0xffffffdf 0xffffffd0); NCD link 1 (busy), result 0
+
+After the System Menu's connection test the link was 2 (none), with the
+same words. The connection test failed with error 51030, and the router did
+not list the Wii at all. So the Wi-Fi never found or joined the access point,
+and HBC's network start is not at fault.
+
+**Before the fix.** In `sd:/hbc-network.log` and `.old.log` (2026-11-22 to
+12-08, 1232 boots), 880 attempts ended -24. Each of the 46 episodes began on
+a boot's first attempt, 29 of them after a link loss HBC had already seen.
+After a -24, a fresh-IOS relaunch worked 19 of 318 times and a same-IOS retry
+17 of 498. Most episodes cleared within 30 s; 13 lasted over 10 minutes, some
+across power-off. All 51 apps launched while HBC was offline came back to a
+failed start, including all 3 failing ftpii runs. ftpii tries once, and its
+`<no_ios_reload />` makes no difference.
+
+**1.16.8.** On -24, HBC logs KD's words and NCD's link and retries in the
+same IOS, 5 s apart and doubling to 30 s, with no fresh-IOS relaunch. On
+2026-12-08 that ran for about 6 minutes (two runs, a Restart network and a
+Reload HBC between) without clearing the episode. Every attempt after the
+first in an IOS failed in 50 ms.
+
+**The router is set up as expected:** a separate 2.4 GHz network (not shared
+with 5 GHz), broadcast, fixed on channel 11 at 20 MHz, WPA2. That points at
+.224's Wi-Fi module, which has dropped before (a static IP did not help).
+
+Workaround: launch network apps only once HBC shows it is online.
+
+Next: during an episode, run the connection test on the Wii at
+192.168.1.247 at the same moment, then unplug .224 at the wall for 60 s, and
+check whether .224 can find a phone hotspot. Trigger: .247 connecting while
+.224 gets 51030, or a wall power cycle that clears it every time.
+
 ### Port 4299 goes dark for about 2.5 minutes (IOS)
 
 On real Wiis (devwii and lrwii, every HBC build including 1.16.0), IOS's TCP
