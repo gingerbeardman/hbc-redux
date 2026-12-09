@@ -1,8 +1,8 @@
 #ifndef _CONFIG_H_
 #define _CONFIG_H_
 
-#define CHANNEL_VERSION_DATE 202612080343llu
-#define CHANNEL_VERSION_STR "1.16.8"
+#define CHANNEL_VERSION_DATE 202612092152llu
+#define CHANNEL_VERSION_STR "1.16.9"
 
 //#define DEBUG_APP
 //#define DEBUG_STUB
@@ -47,6 +47,18 @@ void memstats(int reset);
 #define STUB_MAGIC 0x4c4f41444b544858ull
 #define STUB_ADDR_MAGIC ((u64 *) 0x80002f00)
 #define STUB_ADDR_TITLE ((u64 *) 0x80002f08)
+// Warm return (stub.c): HBC sets this beside the magic. When the app it
+// launched left IOS as HBC had it (ES still answers HBC's title ID, so
+// nothing reloaded IOS), the stub starts HBC's DOL from NAND in the same
+// IOS instead of an ES launch, whose IOS reload leaves the Wi-Fi stuck
+// until a power cycle on some Wiis. Any failure falls back to the launch.
+#ifndef HBC_WARM_RETURN
+#define HBC_WARM_RETURN 1
+#endif
+#define STUB_WARM_MAGIC 0x5741524du /* WARM */
+#define STUB_ADDR_WARM ((u32 *) 0x80002f10)
+// The stub's code and data end below the magic.
+#define STUB_MAX_SIZE 0x1700
 
 #define BOOTMII_IOS 254
 #define TITLEID_BOOTMII (0x0000000100000000LL | BOOTMII_IOS)

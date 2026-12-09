@@ -27,8 +27,12 @@
 #include "../config.h"
 
 #define IOCTL_ES_LAUNCH					0x08
+#define IOCTL_ES_READCONTENT			0x0A
+#define IOCTL_ES_CLOSECONTENT			0x0B
 #define IOCTL_ES_GETVIEWCNT				0x12
 #define IOCTL_ES_GETVIEWS				0x13
+#define IOCTL_ES_GETTITLEID				0x20
+#define IOCTL_ES_OPENTITLECONTENT		0x24
 
 struct ioctlv vecs[3] __attribute__((aligned(32)));
 
@@ -37,21 +41,16 @@ u64 *conf_titleID = STUB_ADDR_TITLE;
 
 int es_fd;
 
-int LaunchTitle(u64 titleID) {
-	static u64 xtitleID __attribute__((aligned(32)));
-	static u32 cntviews __attribute__((aligned(32)));
-	static u8 tikviews[0xd8*4] __attribute__((aligned(32)));
+static u64 xtitleID __attribute__((aligned(32)));
+static u32 cntviews __attribute__((aligned(32)));
+static u8 tikviews[0xd8*4] __attribute__((aligned(32)));
+
+// The title's ticket views into tikviews: the count, or an error.
+static int GetViews(u64 titleID) {
 	int ret;
-	
-	debug_string("LaunchTitle: ");
-	debug_uint(titleID>>32);
-	debug_string("-");
-	debug_uint(titleID&0xFFFFFFFF);
-	
+
 	xtitleID = titleID;
-	
 	debug_string("\n\rGetTicketViewCount: ");
-	
 	vecs[0].data = &xtitleID;
 	vecs[0].len = 8;
 	vecs[1].data = &cntviews;
@@ -63,7 +62,7 @@ int LaunchTitle(u64 titleID) {
 	debug_string("\n\r");
 	if(ret<0) return ret;
 	if(cntviews>4) return -1;
-		
+
 	debug_string("GetTicketViews: ");
 	vecs[0].data = &xtitleID;
 	vecs[0].len = 8;
@@ -74,6 +73,19 @@ int LaunchTitle(u64 titleID) {
 	ret = ios_ioctlv(es_fd, IOCTL_ES_GETVIEWS, 2, 1, vecs);
 	debug_uint(ret);
 	debug_string("\n\r");
+	if(ret<0) return ret;
+	return cntviews;
+}
+
+int LaunchTitle(u64 titleID) {
+	int ret;
+
+	debug_string("LaunchTitle: ");
+	debug_uint(titleID>>32);
+	debug_string("-");
+	debug_uint(titleID&0xFFFFFFFF);
+
+	ret = GetViews(titleID);
 	if(ret<0) return ret;
 	debug_string("Attempting to launch...\n\r");
 	vecs[0].data = &xtitleID;
@@ -88,6 +100,80 @@ int LaunchTitle(u64 titleID) {
 	}
 	return ret;
 }
+
+#if HBC_WARM_RETURN
+// ---- Warm return -------------------------------------------------------
+//
+// HBC's DOL is content 1 of its title. ES reads it from NAND (decrypted)
+// into MEM2, then warm_go (warm_asm.S) copies its sections into MEM1, where
+// this stub's own stack and buffers are (from 0x80005000), and jumps to it:
+// after the last IOS request, with registers only. HBC then starts as an
+// app HBC launched would, in the same IOS, with its NAND identity.
+
+#define WARM_SCRATCH 0x91000000	// MEM2, below IOS's area at 0x933E0000
+#define WARM_MAX 0x400000
+#define WARM_CHUNK 0x10000
+
+extern void warm_go(const u32 *dol) __attribute__((noreturn));
+
+static u32 es_word __attribute__((aligned(32)));
+
+static int es_word_call(u32 n, u32 word, void *out, u32 out_len) {
+	es_word = word;
+	vecs[0].data = &es_word;
+	vecs[0].len = 4;
+	vecs[1].data = out;
+	vecs[1].len = out_len;
+	return ios_ioctlv(es_fd, n, 1, out ? 1 : 0, vecs);
+}
+
+static void WarmReturn(u64 titleID) {
+	u32 *dol = (u32 *) WARM_SCRATCH;
+	u32 pos;
+	int cfd, ret;
+
+	debug_string("Warm return: GetTitleID: ");
+	vecs[0].data = &xtitleID;
+	vecs[0].len = 8;
+	ret = ios_ioctlv(es_fd, IOCTL_ES_GETTITLEID, 0, 1, vecs);
+	debug_uint(ret);
+	debug_string("\n\r");
+	// Not HBC's title: IOS was reloaded since HBC ran, so an ES launch.
+	if(ret < 0 || xtitleID != titleID) return;
+	if(GetViews(titleID) < 1) return;
+
+	es_word = 1;	// content index 1: the DOL
+	vecs[0].data = &xtitleID;
+	vecs[0].len = 8;
+	vecs[1].data = tikviews;
+	vecs[1].len = 0xd8;
+	vecs[2].data = &es_word;
+	vecs[2].len = 4;
+	cfd = ios_ioctlv(es_fd, IOCTL_ES_OPENTITLECONTENT, 3, 0, vecs);
+	debug_string("OpenTitleContent: ");
+	debug_uint(cfd);
+	debug_string("\n\r");
+	if(cfd < 0) return;
+
+	// To the end of the content: ES reads less than asked there.
+	pos = 0;
+	do {
+		ret = es_word_call(IOCTL_ES_READCONTENT, cfd, (u8 *) dol + pos, WARM_CHUNK);
+		if(ret > 0) pos += ret;
+	} while(ret == WARM_CHUNK && pos < WARM_MAX);
+	es_word_call(IOCTL_ES_CLOSECONTENT, cfd, 0, 0);
+	debug_string("Read: ");
+	debug_uint(pos);
+	debug_string("\n\r");
+	// A whole DOL: its entry in MEM1 above the stub's area.
+	if(ret < 0 || ret == WARM_CHUNK || pos < 0x100 ||
+	   dol[56] < 0x80003000 || dol[56] >= 0x81800000) return;
+
+	ios_close(es_fd);
+	debug_string("Starting HBC in this IOS\n\r");
+	warm_go((const u32 *) (WARM_SCRATCH | 0x40000000));	// uncached view
+}
+#endif
 
 s32 IOS_GetVersion()
 {
@@ -127,6 +213,12 @@ void _main (void) {
 		reset_ios();
 
 		if(es_init() < 0) goto fail;
+
+#if HBC_WARM_RETURN
+		// Back only on failure, before anything is overwritten.
+		if(*STUB_ADDR_WARM == STUB_WARM_MAGIC && titleID == MY_TITLEID)
+			WarmReturn(titleID);
+#endif
 
 		iosver = STUB_LOAD_IOS_VERSION;
 		if(iosver < 0)

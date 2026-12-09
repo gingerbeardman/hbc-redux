@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+	<name>Wi-Fi Test (no IOS reload)</name>
+	<version>0.10</version>
+	<short_description>Launched without an IOS reload</short_description>
+	<long_description>Runs by itself: tries the network twice, then the WiiConnect24 cleanup, then back to HBC. HBC starts it in its own IOS, without a reload. Results: sd:/apps/wifireset/results.txt</long_description>
+	<no_ios_reload/>
+	<ahb_access/>
+</app>

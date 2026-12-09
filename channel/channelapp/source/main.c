@@ -286,11 +286,6 @@ static void main_pre(void) {
 
 	gprintf("installing stub (%u)\n", stub_bin_size);
 
-#ifdef DEBUG_APP
-	if (stub_bin_size > 0x1800)
-		gprintf("WARNING: stub too big!\n");
-#endif
-
 	if (title_get_id() != MY_TITLEID &&
 			memcmp((void *) 0x80001804, "STUBHAXX", 8) == 0) {
 		gprintf("keeping the launching channel's return stub\n");
@@ -299,7 +294,10 @@ static void main_pre(void) {
 		DCFlushRange((u32 *) 0x80001800, stub_bin_size);
 		*conf_title_id = title_get_id();
 		*conf_magic = *conf_title_id ? STUB_MAGIC : 0;
-		DCFlushRange(conf_magic, 16);
+		// The stub starts HBC again without an ES launch when IOS is still
+		// this one (it checks ES's title ID): no IOS reload on the way back.
+		*STUB_ADDR_WARM = HBC_WARM_RETURN ? STUB_WARM_MAGIC : 0;
+		DCFlushRange(conf_magic, 32);
 	}
 
 	gprintf ("startup\n");

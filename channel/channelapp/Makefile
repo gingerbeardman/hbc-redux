@@ -190,6 +190,7 @@ $(TARGET_CHAN).elf: $(TARGET_APP)_nopax.elf
 
 $(DIR_BUILD)/$(TARGET_STUB)_bin.o: $(TARGET_STUB).bin
 	@echo $(@F)
+	@n=$$(wc -c < $<); test $$n -le 5888 || { echo "stub is $$n bytes: over 0x1700, it would overlap STUB_ADDR_MAGIC"; exit 1; }
 	@$(BIN2S) -a 32 $< | $(CC) -x assembler-with-cpp -c -o $@ -
 
 $(BANNER_BIN):
@@ -230,6 +231,11 @@ $(DIR_BUILD)/%.mo: $(DIR_BUILD)/%.enc.po
 $(DIR_BUILD)/%.enc.po: $(DIR_I18N)/%.po
 	@echo $(@F)
 	@msgconv -t $(ENCODING) -o $@ $<
+
+# stub.c alone at -Os: with the warm return the stub must still end below
+# STUB_ADDR_MAGIC (0x1700 bytes). The register restore helpers -Os calls
+# are in stub/warm_asm.S.
+$(DIR_BUILD)/stub.o: CFLAGS_STUB += -Os
 
 $(DIR_BUILD)/%.o: $(DIR_STUB)/%.c
 	@echo $(@F)
