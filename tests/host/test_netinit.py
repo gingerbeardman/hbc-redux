@@ -107,6 +107,13 @@ int main(void) {
     assert(netinit_retry(-EAGAIN, true) && netinit_retry(-EAGAIN, false));
     assert(netinit_retry(-ETIMEDOUT, false) && !netinit_retry(-ETIMEDOUT, true));
     assert(!netinit_retry(-EIO, false) && !netinit_retry(0, false));
+    // KD's -33 (-EMFILE) while NCD is still joining: again in this IOS,
+    // until the grace runs out; not for other errors or a link not joining.
+    assert(netinit_join_retry(-EMFILE, true, 3000));
+    assert(netinit_join_retry(-EMFILE, true, HBC_NET_JOIN_GRACE_MS - HBC_NET_JOIN_PAUSE_MS - 1));
+    assert(!netinit_join_retry(-EMFILE, true, HBC_NET_JOIN_GRACE_MS - HBC_NET_JOIN_PAUSE_MS));
+    assert(!netinit_join_retry(-EMFILE, false, 3000));
+    assert(!netinit_join_retry(-ETIMEDOUT, true, 3000) && !netinit_join_retry(0, true, 3000));
     // Relaunches in a row: a checked record, the first few fast.
     netinit_record rec = {0, 0, 0, 0};
     netinit_boot(&rec);   // an app's return, Reload HBC or a cold boot

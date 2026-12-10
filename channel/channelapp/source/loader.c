@@ -316,11 +316,10 @@ static volatile bool net_relaunch_gateway;
 // a fast start that failed: main() relaunches at once, without the
 // countdown.
 static volatile bool net_relaunch_now;
-// The last start ended KD_ERR_CONFIG_NETWORK_AS_ERRNO (1.16.8): the Wi-Fi
-// did not find or join the access point. loader_signal_threads() then
-// retries in this IOS, 5 s apart and up to 30 s, rather than 2 s up to 32 s;
-// the fresh-IOS relaunch for it is gone. Cleared by a start that ends any
-// other way.
+// The last start ended KD_ERR_CONFIG_NETWORK_AS_ERRNO (1.16.8). Since 1.16.10
+// it gets the fast relaunch like any other failed start; once those are used
+// up, loader_signal_threads() retries in this IOS, 5 s apart and up to 30 s,
+// rather than 2 s up to 32 s. Cleared by a start that ends any other way.
 static volatile bool net_unjoinable;
 
 bool loader_take_net_relaunch_now (void) {
@@ -407,12 +406,16 @@ static s32 ncd_link_status (s32 *ncd_result) {
 // retry in the same IOS 17 of 498, and it cleared with time (docs/review.md).
 // This asks KD again and logs both words raw, with NCD's link status. It
 // sends no cleanup (ioctl 7): it reports, it does not change what IOS does.
+// The answer need not be -33 again: after an app's return on 192.168.1.247
+// (2026-12-10) KD said 0 0 to this second ask. *words0 gets KD's first word
+// (0 when KD could not be asked).
 #define KD_ERR_CONFIG_NETWORK_AS_ERRNO (-EMFILE)
-static void kd_startup_report (void) {
+static void kd_startup_report (s32 *words0) {
 	static char path[] ATTRIBUTE_ALIGN(32) = "/dev/net/kd/request";
 	static u32 out[8] ATTRIBUTE_ALIGN(32);
 	s32 fd, res, ncd, link;
 
+	*words0 = 0;
 	link = ncd_link_status(&ncd);
 	fd = IOS_Open(path, 0);
 	if (fd < 0) {
@@ -425,10 +428,30 @@ static void kd_startup_report (void) {
 	res = IOS_Ioctl(fd, 6, NULL, 0, out, sizeof(out));
 	DCInvalidateRange(out, sizeof(out));
 	IOS_Close(fd);
+	*words0 = (s32) out[0];
 	netdiag_event("KD: startup ioctl %d, words %d %d (0x%08x 0x%08x); NCD link %d (%s), result %d",
 		(int) res, (int) (s32) out[0], (int) (s32) out[1],
 		(unsigned) out[0], (unsigned) out[1],
 		(int) link, netwatch_link_name(link), (int) ncd);
+}
+
+// NCD's link while a start runs and while a failed start waits to try again
+// (1.16.10), logged when it changes: "Start link". On 2026-12-10 a router
+// capture showed the radio joined, keys and all, while IOS said link 4 and
+// no IP went out; these lines put the Wii's side of that in the log. The
+// value before any sample is START_LINK_UNSEEN, so the first sample logs.
+#define START_LINK_UNSEEN 0x7fffffff
+#define START_LINK_POLL_MS 250
+static s32 start_link = START_LINK_UNSEEN;
+
+static void start_link_poll (void) {
+	s32 ncd, link = ncd_link_status(&ncd);
+
+	if (link == start_link)
+		return;
+	start_link = link;
+	netdiag_event("Start link: %d (%s), NCD %d", (int) link, netwatch_link_name(link),
+		(int) ncd);
 }
 
 // What IOS says about the network right now, for the log: NCD's link status
@@ -1104,6 +1127,8 @@ static void * ld_tcp_func (void *arg) {
 				fast ? ", fast relaunch on failure" : "");
 			init_start = gettime();
 			retries = 32;
+			start_link = START_LINK_UNSEEN;
+			netinit_set_poll(start_link_poll, START_LINK_POLL_MS);
 			ta->state = LDTCPS_INITIALIZING;
 
 			while (retries) {
@@ -1138,6 +1163,33 @@ static void * ld_tcp_func (void *arg) {
 					break;
 				}
 
+				// Still joining (netinit.h): again in this IOS, not a
+				// relaunch yet. The pause sees restart and stop.
+				if (fast && netinit_join_retry(res, start_link == NCD_LINK_BUSY ||
+						start_link == NCD_LINK_WIFI_DOWN,
+						ticks_to_millisecs(gettime() - init_start))) {
+					u32 waited;
+
+					netdiag_event("Attempt %u: -24 while NCD is joining (link %s); again in this IOS",
+						33u - retries, netwatch_link_name(start_link));
+					if (budget_ms < HBC_NET_JOIN_GRACE_MS)
+						budget_ms = HBC_NET_JOIN_GRACE_MS;
+					tcp_net_deinit("Join retry", NULL);
+					for (waited = 0; waited < HBC_NET_JOIN_PAUSE_MS && !tcp_stop && !tcp_restart;
+							waited += 50) {
+						usleep(50 * 1000);
+						if (!(waited % 250))
+							start_link_poll();
+					}
+					if (tcp_stop || tcp_restart) {
+						res = -ECANCELED;
+						start_cancelled = true;
+						break;
+					}
+					retries--;
+					continue;
+				}
+
 				// Fast: libogc's own timeout (no address) goes straight to
 				// the relaunch; a retry in the same IOS rarely helped.
 				if (netinit_retry(res, fast)) {
@@ -1170,15 +1222,35 @@ static void * ld_tcp_func (void *arg) {
 				// 192.168.1.224 took about 77 s, the others 58-69 s. main()
 				// leaves while the cleanup runs; loader_deinit parks a
 				// worker that is still in it.
-				// KD's -33 (kd_startup_report): a fresh IOS, every few
-				// seconds, fixed it no more often than waiting in this one.
+				// KD's -33 (kd_startup_report) gets the fast relaunch too
+				// (1.16.10). 1.16.8 retried it in this IOS instead, but on
+				// 2026-12-10 a router capture showed that IOS cannot use the
+				// link: after an app's ES-launch return, both Wiis' radios
+				// joined the access point (keys installed) while IOS said
+				// link 4 and sent no IP, until a fresh IOS. 192.168.1.247's
+				// failed starts timed out (-116) and its relaunch brought it
+				// back in 5 s; 192.168.1.224's ended -24 and retried in the
+				// broken IOS, 30 s apart, for 17 minutes.
+				// Not when NCD's link was "none" at the start's last sample:
+				// IOS had no network to try (both Wiis on 2026-12-10, every
+				// start ending in about 55 ms, no join on the router), and
+				// three relaunches in 5 s brought nothing but IOS reloads.
 				net_unjoinable = res == KD_ERR_CONFIG_NETWORK_AS_ERRNO;
-				if (net_unjoinable) {
-					kd_startup_report();
-					netdiag_event("Failed start: the Wi-Fi did not find or join the access point (KD -33); retrying in this IOS");
-				}
 				relaunch_now = res != -ECANCELED && fast && !tcp_stop && !tcp_restart &&
-					!net_unjoinable;
+					start_link != NCD_LINK_NONE;
+				if (fast && start_link == NCD_LINK_NONE)
+					netdiag_event("Failed start: NCD link none (no connection selected?), no relaunch");
+				// Asking KD again blocked up to 7 s on 192.168.1.224, so only
+				// a start that stays in this IOS asks.
+				if (net_unjoinable && relaunch_now) {
+					netdiag_event("Failed start: -24 from KD's startup (-33); fresh-IOS relaunch");
+				} else if (net_unjoinable) {
+					s32 kd;
+
+					kd_startup_report(&kd);
+					netdiag_event("Failed start: -24 from KD's startup (asked again: %d); retrying in this IOS",
+						(int) kd);
+				}
 				if (relaunch_now) {
 					hlog("Network: no connection (%d), restarting HBC\n", (int) res);
 					netdiag_event("Failed start: fresh-IOS relaunch requested, before the cleanup");
@@ -1743,7 +1815,16 @@ void loader_signal_threads (void) {
 					net_retry_ms = most;
 				if (net_unjoinable)
 					netdiag_event("Retry in %u ms (KD -33)", (unsigned) net_retry_ms);
-			} else if (ticks_to_millisecs (diff_ticks (net_failed_at, gettime ())) >= net_retry_ms) {
+			} else if (ticks_to_millisecs (diff_ticks (net_failed_at, gettime ())) < net_retry_ms) {
+				// The link while waiting, logged when it changes: IOS may join
+				// by itself between starts (1.16.10).
+				static u64 polled;
+
+				if (!polled || ticks_to_millisecs (diff_ticks (polled, gettime ())) >= START_LINK_POLL_MS) {
+					polled = gettime ();
+					start_link_poll ();
+				}
+			} else {
 				net_failed_at = 0;
 				ta_tcp.cmd = LDTCPCMD_INIT;
 				LWP_CondBroadcast(ta_tcp.cond);

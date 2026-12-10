@@ -165,6 +165,8 @@ Through the bench queue (see [CONTRIBUTING.md](../CONTRIBUTING.md#testing)). Tes
 | [`slotled_app/`](apps/slotled_app/) | Test app for sdk/slotled on a Wii (tests/wii/wii_slotled.py drives it). |
 | [`usbguard_app/`](apps/usbguard_app/) | Test app for sdk/usbguard on a Wii or in Dolphin (tests/dolphin/dolphin_usbguard.py drives the check; the stuck run is attended). |
 | [`wadinstall/`](apps/wadinstall/) | Install a WAD from the SD card through ES, for putting a fakesigned HBC build on the bench Wii without a WAD manager and a Wii Remote. |
+| [`wifireset/`](apps/wifireset/) | Wi-Fi chip reset test: can a stuck Wi-Fi module be brought back without a power cycle? |
+| [`wiicompare/`](apps/wiicompare/) | Compare two Wiis, and save and restore their Wi-Fi settings: a report of what differs between consoles (titles, IOS and cIOS, connection settings, WiiConnect24) and a backup of NCD's network configuration. |
 | [`wpad_queue_app/`](apps/wpad_queue_app/) | Starts WPAD and waits, for tests/dolphin/dolphin_wpad_queue.py to read the Wii Remotes' command queues from memory. |
 
 ## lib/: Imported by the tests

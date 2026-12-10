@@ -35,6 +35,14 @@
 // and saves about 12 s on every start that would never have finished.
 #define HBC_NET_INIT_FAST_MS 8000u
 #define HBC_NET_FAST_RELAUNCHES 3
+// A fast start that ends -24 (KD's -33) while NCD still says busy or
+// wireless down is joining, not broken (1.16.11): it tries again in the same
+// IOS every HBC_NET_JOIN_PAUSE_MS, the start's budget growing to
+// HBC_NET_JOIN_GRACE_MS, before the fresh-IOS relaunch. On 192.168.1.224
+// (2026-12-10) such starts gave up about 3 s in with the link busy, and
+// waiting in the same IOS had KD answer 0 and the network up 5 s later.
+#define HBC_NET_JOIN_GRACE_MS 12000u
+#define HBC_NET_JOIN_PAUSE_MS 1000u
 // A Wi-Fi that does not join after the reload (netinit_reset_relaunch) can
 // stay that way through two or three fresh IOSes (2026-11-12, about 8 s
 // each), so its relaunches in a row get more room.
@@ -88,8 +96,15 @@ void netinit_next(netinit_record *out);
 // -ETIMEDOUT once budget_ms have passed since started (one budget across all
 // attempts), or -ECANCELED when *stop or *restart turns true. Cancellation
 // does not need the TCP mutex.
+// Whether a start that ended status (-EMFILE for KD's -33) elapsed_ms after
+// it began, NCD's link still joining, tries again in the same IOS.
+bool netinit_join_retry(s32 status, bool joining, u32 elapsed_ms);
 s32 netinit_wait(u64 started, u32 budget_ms, unsigned attempt,
 		const volatile bool *stop, const volatile bool *restart);
+
+// A function netinit_wait calls when it starts and every every_ms while it
+// waits (loader.c: logs NCD's link when it changes), or NULL for none.
+void netinit_set_poll(void (*poll)(void), u32 every_ms);
 
 // After an attempt ends with status: whether to try again in this IOS.
 bool netinit_retry(s32 status, bool fast);

@@ -5,6 +5,8 @@ results for each version are in [docs/history/](docs/history/).
 
 ## 1.16 ([details](docs/history/1.16.md))
 
+- **1.16.11** (2026-12-10): a start that fails with -24 while NCD is still joining (link busy or wireless down) tries again in the same IOS for up to 12 s before the fresh-IOS relaunch; no relaunch when NCD's link is "none"; tests/apps/wiicompare compares two Wiis, saves and restores Wi-Fi settings, and switches WiiConnect24 and standby
+- **1.16.10** (2026-12-10): a network start that fails with -24 (KD's -33) gets the fresh-IOS relaunch like any other failed start, instead of retrying in an IOS that cannot use the link; HBC logs NCD's link as it changes while a start runs and while it waits to retry
 - **1.16.9** (2026-12-09): back from an app that kept HBC's IOS (`<no_ios_reload/>`), the return stub starts HBC from NAND in that IOS instead of an ES launch, whose IOS reload left the Wi-Fi down until a power cycle on one Wii; anything else falls back to the launch
 - **1.16.8** (2026-12-08): a network start that fails with -24 logs what IOS said (it is KD's -33, the Wi-Fi not finding or joining the access point, not "too many open files") and retries in the same IOS, 5 s up to 30 s apart, instead of relaunching; HBC logs who connects, once a minute
 - **1.16.7** (2026-11-12): while idle, HBC checks every minute that its own port still takes a connection, and gets a fresh listener, then Restart network, when it does not (two idle Wiis went dark on port 4299 for about 10 minutes)

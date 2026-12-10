@@ -68,12 +68,26 @@ void netinit_next(netinit_record *out) {
 	out->reserved = next_gateway;
 }
 
+static void (*wait_poll)(void);
+static u32 wait_poll_ms;
+
+void netinit_set_poll(void (*poll)(void), u32 every_ms) {
+	wait_poll = poll;
+	wait_poll_ms = every_ms;
+}
+
 s32 netinit_wait(u64 started, u32 budget_ms, unsigned attempt,
 		const volatile bool *stop, const volatile bool *restart) {
-	u64 attempt_start = gettime(), busy_note = attempt_start;
+	u64 attempt_start = gettime(), busy_note = attempt_start, polled = attempt_start;
 	s32 status;
 
+	if (wait_poll)
+		wait_poll();
 	for (;;) {
+		if (wait_poll && ticks_to_millisecs(gettime() - polled) >= wait_poll_ms) {
+			polled = gettime();
+			wait_poll();
+		}
 		if (*stop || *restart) {
 			netdiag_event("INIT cancelled: stop=%d restart=%d", *stop, *restart);
 			return -ECANCELED;
@@ -92,6 +106,10 @@ s32 netinit_wait(u64 started, u32 budget_ms, unsigned attempt,
 		}
 		usleep(50 * 1000);
 	}
+}
+
+bool netinit_join_retry(s32 status, bool joining, u32 elapsed_ms) {
+	return status == -EMFILE && joining && elapsed_ms + HBC_NET_JOIN_PAUSE_MS < HBC_NET_JOIN_GRACE_MS;
 }
 
 bool netinit_retry(s32 status, bool fast) {

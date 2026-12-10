@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+	<name>Wii Compare</name>
+	<coder>HBC Reborn</coder>
+	<version>1.0</version>
+	<short_description>Compare Wiis, save and restore Wi-Fi</short_description>
+	<long_description>A: a report of this Wii (titles, IOS and cIOS, connection settings without keys, WiiConnect24) in sd:/wiicompare/report-CONSOLEID.txt, to compare two Wiis with diff. 1: save the Wi-Fi settings to sd:/wiicompare/net (the file holds your Wi-Fi keys: keep it private). 2: restore a saved file, after saving the current settings first.</long_description>
+	<no_ios_reload/>
+	<ahb_access/>
+</app>
