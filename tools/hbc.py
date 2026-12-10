@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Develop for the Wii from a PC, through the Homebrew Channel's network tools.
 
 Run `python3 tools/hbc.py` for an overview and `hbc.py help COMMAND` for the
@@ -20,6 +20,17 @@ import sys
 import threading
 import time
 import zlib
+
+# macOS: run under Apple's /usr/bin/python3. Local Network privacy lets it
+# reach the Wii; another python3 on PATH (Homebrew, pyenv) is often refused,
+# and every call fails with "No route to host" as if the Wii were off.
+# HBC_PY_ANY_PYTHON=1 keeps the interpreter it was started with.
+if (sys.platform == "darwin" and not os.environ.get("HBC_PY_ANY_PYTHON")
+        and not os.environ.get("_HBC_PY_REEXEC") and os.path.exists("/usr/bin/python3")
+        and not sys.executable.startswith(("/usr/bin/", "/Library/Developer/CommandLineTools/",
+                                           "/Applications/Xcode"))):
+    os.environ["_HBC_PY_REEXEC"] = "1"
+    os.execv("/usr/bin/python3", ["/usr/bin/python3", os.path.abspath(__file__)] + sys.argv[1:])
 
 PORT = int(os.environ.get("HBC_PORT", "4299"))   # another port only for tests (wiibench's fake Wii)
 # In a wii-bench job, the port the bench gave its Wii (4300, 4301, ...): two jobs on one PC,
