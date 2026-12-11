@@ -27,6 +27,7 @@
 #include "netinit.h"
 #include "netrecovery.h"
 #include "netdiag.h"
+#include "selfcheck.h"
 #include "netwatch.h"
 #include "netprobe.h"
 #include "title.h"
@@ -751,14 +752,17 @@ static void clients_flush (bool force) {
 // probe still worked, until Reload HBC (docs/review.md, "Port 4299 goes
 // dark"). Nothing else HBC checks goes through its own listener.
 //
-// A check that fails counts only once one has passed since the start (an
-// IOS that will not connect to itself is never acted on). The first failure
-// in a row gets a fresh listener (net_relisten), the second Restart network.
-// A transfer abandons a check in flight. Once a check has passed, every
-// real connection moves the next one SELFCHECK_PERIOD_MS on (it shows the
-// listener works); before that, they do not, so the first check runs
-// SELFCHECK_FIRST_MS after the start even with a client polling HBC every
-// few seconds (`hbc.py log` on the Mac: 83 connections in 2.5 minutes).
+// What a miss does is selfcheck.h's (1.16.13): once a check has passed or
+// an outside connection was taken since the start, the first miss gets a
+// fresh listener (net_relisten) and the second Restart network; before
+// either, the first miss is only logged and the next two act. Up to
+// 1.16.12 nothing acted before a check passed, to leave alone an IOS that
+// will not connect to itself; on 192.168.1.224 that left a listener dead
+// from the start dark until a power cycle. SC_BLIND_MAX actions with no
+// check passing is now that guard. A transfer abandons a check in flight.
+// Every outside connection moves the next check SELFCHECK_PERIOD_MS on (it
+// shows the listener works), and makes a miss of the check in flight not
+// count.
 // HBC_SELFCHECK 0 builds HBC without it, to compare outage rates.
 #ifndef HBC_SELFCHECK
 #define HBC_SELFCHECK 1
@@ -766,11 +770,13 @@ static void clients_flush (bool force) {
 #define SELFCHECK_FIRST_MS 10000
 #define SELFCHECK_PERIOD_MS 60000
 #define SELFCHECK_TIMEOUT_MS 3000
-enum { SELFCHECK_NONE, SELFCHECK_RELISTEN, SELFCHECK_RESTART };
+#define SELFCHECK_NONE SC_NONE
+#define SELFCHECK_RELISTEN SC_RELISTEN
+#define SELFCHECK_RESTART SC_RESTART
 static s32 selfcheck_fd = -1;
 static u64 selfcheck_started, selfcheck_polled, selfcheck_next;
-static bool selfcheck_trusted, selfcheck_connected;
-static u32 selfcheck_fails, selfcheck_passes;
+static bool selfcheck_connected;
+static sc_state selfcheck;
 
 static void selfcheck_close (void) {
 	if (selfcheck_fd >= 0) {
@@ -783,19 +789,17 @@ static void selfcheck_later (void) {
 	selfcheck_next = gettime() + millisecs_to_ticks(SELFCHECK_PERIOD_MS);
 }
 
-// A real connection: the listener works, once a check has shown that a
-// connection from HBC to itself works too.
+// A connection from outside: the listener works.
 static void selfcheck_client (void) {
-	if (selfcheck_trusted && selfcheck_fd < 0)
+	sc_outside(&selfcheck);
+	if (selfcheck_fd < 0)
 		selfcheck_later();
 }
 
-// A start: nothing trusted yet.
+// A start (and every Restart network): nothing proven yet.
 static void selfcheck_begin (void) {
 	selfcheck_close();
-	selfcheck_trusted = false;
-	selfcheck_fails = 0;
-	selfcheck_passes = 0;
+	sc_begin(&selfcheck);
 	selfcheck_next = gettime() + millisecs_to_ticks(SELFCHECK_FIRST_MS);
 	if (!HBC_SELFCHECK)
 		netdiag_event("Self-check: off in this build");
@@ -812,31 +816,46 @@ static void selfcheck_addr (struct sockaddr_in *sa) {
 // The accept loop took the check's connection.
 static void selfcheck_pass (void) {
 	unsigned ms = (unsigned) ticks_to_millisecs(gettime() - selfcheck_started);
+	bool acted = selfcheck.acted;
 
 	selfcheck_close();
-	if (!selfcheck_trusted || selfcheck_fails)
+	if (sc_pass(&selfcheck))
 		netdiag_event("Self-check: own listener answers in %u ms%s", ms,
-			selfcheck_fails ? ", after a fresh listener" : "");
-	selfcheck_trusted = true;
-	selfcheck_fails = 0;
-	selfcheck_passes++;
+			acted ? ", after a fresh listener or Restart network" : "");
 	selfcheck_later();
 }
 
 static int selfcheck_fail (s32 res) {
+	int why, action;
+
 	selfcheck_close();
 	selfcheck_later();
-	if (!selfcheck_trusted) {
-		if (!selfcheck_passes && !selfcheck_fails++)
-			netdiag_event("Self-check: no answer (%d) before one ever passed: not acted on",
-				(int) res);
-		return SELFCHECK_NONE;
+	action = sc_fail(&selfcheck, &why);
+	switch (why) {
+	case SC_WHY_OUTSIDE:
+		netdiag_event("Self-check: no answer (%d), but a connection from the LAN was "
+			"taken meanwhile: not counted", (int) res);
+		break;
+	case SC_WHY_UNPROVEN:
+		netdiag_event("Self-check: no answer (%d), nothing has reached the listener yet: "
+			"a fresh listener if the next check misses too", (int) res);
+		break;
+	case SC_WHY_GAVE_UP:
+		netdiag_event("Self-check: no answer (%d) after %u fresh listeners and restarts "
+			"with no check passing: not acting again until one passes", (int) res,
+			(unsigned) SC_BLIND_MAX);
+		break;
+	case SC_WHY_ACT:
+		netdiag_event("Self-check: own listener silent (%d, %s), %u in a row, %s, "
+			"idle %u ms since the start", (int) res,
+			selfcheck_connected ? "connected, never accepted" : "no connection",
+			(unsigned) selfcheck.misses, action == SC_RESTART ? "Restart network" :
+			"a fresh listener", since_up_ms());
+		break;
+	default:
+		break;
 	}
-	selfcheck_fails++;
-	netdiag_event("Self-check: own listener silent (%d, %s), %u in a row, idle %u ms since the start",
-		(int) res, selfcheck_connected ? "connected, never accepted" : "no connection",
-		(unsigned) selfcheck_fails, since_up_ms());
-	return selfcheck_fails >= 2 ? SELFCHECK_RESTART : SELFCHECK_RELISTEN;
+	return action;
 }
 
 // Every pass of the idle accept loop.
@@ -857,6 +876,7 @@ static int selfcheck_poll (bool busy) {
 	if (selfcheck_fd < 0) {
 		if (now < selfcheck_next || !net_ip)
 			return SELFCHECK_NONE;
+		sc_started(&selfcheck);
 		selfcheck_fd = nonblocking_socket(SOCK_STREAM);
 		if (selfcheck_fd < 0) {
 			res = selfcheck_fd;
