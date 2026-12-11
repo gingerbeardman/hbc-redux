@@ -30,6 +30,7 @@
 #include "netdiag.h"
 #include "netrecovery.h"
 #include "miires.h"
+#include "miidb.h"
 #include "avatar.h"
 #include "panic.h"
 #include "title.h"
@@ -73,6 +74,17 @@ static void save_mii_faces(void *user) {
 	hbc_agent_toast(msg);
 }
 
+// Save Mii database: the Mii Channel's Miis, read only, to sd:/mii/RFL_DB.dat
+// (miidb.c), with its toast as for the faces.
+static void save_mii_db(void *user) {
+	char msg[64];
+
+	(void) user;
+	hbc_agent_toast("Saving the Mii database...");
+	miidb_save(msg, sizeof(msg));
+	hbc_agent_toast(msg);
+}
+
 // Info rows first, then buttons, which the overlay pairs two to a row.
 // HBC_AGENT_ITEM_CLOSE closes the overlay before calling pick(): every one
 // of these hands control to HBC's own screens or shutdown path, which must
@@ -88,6 +100,7 @@ static hbc_agent_item hbc_items[] = {
 	{ "Restart network", NULL, pick, (void *) HOME_NETWORK, HBC_AGENT_ITEM_CLOSE },
 	{ "Reload HBC", NULL, pick, (void *) HOME_RELOAD, HBC_AGENT_ITEM_CLOSE },
 	{ "Save Mii faces", NULL, save_mii_faces, NULL, 0 },
+	{ "Save Mii database", NULL, save_mii_db, NULL, 0 },
 	{ "Mii playground", NULL, pick, (void *) HOME_PLAYGROUND, HBC_AGENT_ITEM_CLOSE },
 };
 #define BOOTMII_ITEM 4

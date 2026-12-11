@@ -226,6 +226,22 @@ def mii_faces(wii):
     return status >= 0, text or wii_error(-status)
 
 
+MII_DB_REMOTE = "sd:/mii/RFL_DB.dat"
+MII_DB_SIZE = 0xBE6C0   # 779,968 bytes, as the Wii Menu makes RFL_DB.dat
+
+
+def mii_db(wii):
+    """HOME > HBC > Save Mii database: (ok, HBC's message, CRC-32 or None).
+    HBC reads /shared2/menu/FaceLib/RFL_DB.dat (read only) and writes it to
+    sd:/mii/RFL_DB.dat, checked; the message gives the copy's CRC-32."""
+    with connect(wii, 60) as conn:
+        conn.sendall(b"HBCQ".ljust(16, b"\0"))
+        status, length = struct.unpack(">iI", recv_exact(conn, 8))
+        text = recv_exact(conn, length).decode("utf-8", "replace")
+    found = re.search(r"CRC-32 ([0-9a-f]{8})", text)
+    return status >= 0, text or wii_error(-status), int(found.group(1), 16) if found else None
+
+
 def request(wii, header, payload=b"", timeout=TIMEOUT):
     """Send one 16-byte request (plus payload) and return the reply body."""
     with connect(wii, timeout) as conn:
@@ -607,6 +623,7 @@ PUT_MAX = 512 << 20    # the largest upload the Wii takes (devfile.c DEVFILE_PUT
 MOVE_SINCE = (1, 10, 14)   # the first HBC with op R
 ATTR_SINCE = (1, 10, 15)   # the first with op A, and every attribute in a listing
 MII_FACES_SINCE = (1, 10, 20)   # the first with HBCM (Save Mii faces)
+MII_DB_SINCE = (1, 16, 14)      # the first with HBCQ (Save Mii database)
 # FAT's attributes, as op A's bits and the listing's letters (in this order).
 ATTR_BITS = {"r": 0x01, "h": 0x02, "s": 0x04, "a": 0x20}
 ATTR_NAMES = {"r": "read-only", "h": "hidden", "s": "system", "a": "archive"}
@@ -1659,6 +1676,7 @@ Commands
     transfer-style [S]  how HBC shows a long name it is moving (for testing)
     net-hang [MODE]     auto, wait or reload: HBC restarting itself for the network
     mii-faces           copy the Wii Menu's Mii faces to sd:/mii/RFL_Res.dat
+    mii-db [--get L]    copy the Mii database to sd:/mii/RFL_DB.dat (and to L)
     version             just the version (ends in " agent" for an app, below)
     wait [SECONDS]      wait until HBC answers, after a reboot (default 90)
   Running apps
@@ -1979,6 +1997,21 @@ draw Miis. The files are Nintendo's and come from your own Wii: keep them
 on your SD card, and never ship them with an app. An app cannot read
 them itself; HBC lifts IOS's NAND permission check for the reads (it
 needs HBC's own IOS, with AHBPROT) and puts it back. HBC 1.10.20 on.""",
+    "mii-db": """\
+hbc.py mii-db [--get LOCAL]
+
+The same as HOME > HBC > Save Mii database: HBC copies the Wii's Mii
+database (/shared2/menu/FaceLib/RFL_DB.dat: the Mii Channel's Miis and the
+hidden ones this Wii has met) byte for byte to sd:/mii/RFL_DB.dat. It reads
+the NAND only, writes the copy to a .part file, reads it back and checks it
+(size, CRC-32, the format's own checks), then renames it, and says how many
+Miis it holds and its CRC-32. With --get, hbc.py then downloads it to LOCAL
+(a file, or a folder for RFL_DB.dat in it) and checks the size and CRC-32
+against HBC's. sdk/mii's mii_db_attach reads the file on a PC. HBC 1.16.14
+on.
+
+    hbc.py mii-db
+    hbc.py mii-db --get backups/RFL_DB-224.dat""",
     "transfer-style": """\
 hbc.py transfer-style [scroll|bounce|truncate]
 
@@ -2047,7 +2080,8 @@ COMMAND_FLAGS = {"-r": ("recursive", ("get", "put", "rm")),
                  "--no-wait": ("no_wait", ("send",))}
 VALUE_FLAGS = {"--elf": ("elf", ("crash",)),
                "--name": ("name", ("send", "run")),
-               "--app": ("app", ("send", "run", "exit"))}
+               "--app": ("app", ("send", "run", "exit")),
+               "--get": ("get", ("mii-db",))}
 
 
 def split_flags(cmd, args):
@@ -2221,6 +2255,26 @@ def main(argv=None):
             print(text)
             if not ok:
                 raise SystemExit(1)
+        elif cmd == "mii-db":
+            needs_version(wii, MII_DB_SINCE, "save the Mii database")
+            ok, text, crc = mii_db(wii)
+            print(text)
+            if not ok:
+                raise SystemExit(1)
+            local = flags.get("get")
+            if local:
+                if local.endswith(("/", "\\")) or os.path.isdir(local):
+                    local = os.path.join(local, "RFL_DB.dat")
+                data = get_file(wii, MII_DB_REMOTE)
+                got = zlib.crc32(data) & 0xffffffff
+                if len(data) != MII_DB_SIZE or (crc is not None and got != crc):
+                    raise HBCError(f"{MII_DB_REMOTE}: got {len(data)} bytes, CRC-32 {got:08x}; "
+                                   f"HBC saved {MII_DB_SIZE} bytes, CRC-32 "
+                                   f"{crc if crc is None else format(crc, '08x')}")
+                os.makedirs(os.path.dirname(local) or ".", exist_ok=True)
+                with open(local, "wb") as f:
+                    f.write(data)
+                print(f"{MII_DB_REMOTE} -> {local} ({len(data)} bytes, CRC-32 {got:08x})")
         elif cmd == "net-hang":
             if args:
                 set_net_hang(wii, args[0])

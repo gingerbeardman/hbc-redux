@@ -69,6 +69,9 @@ class FakeHBC:
         self.attrs = {}          # path -> FAT attribute bits (op A, listings)
         self.full = set()        # paths whose put fails with ENOSPC
         self.mii_faces = (0, b"Saved Mii faces to sd:/mii/RFL_Res.dat (671 KB)")  # HBCM's reply
+        self.mii_db = (bytes(range(256)) * 3100)[:0xBE6C0]   # what HBCQ saves to sd:/mii
+        self.mii_db_status = 0
+        self.mii_db_wrong = None   # bytes left in sd:/mii instead (a bad copy)
         self.lock = threading.Lock()
         threading.Thread(target=self.serve, daemon=True).start()
 
@@ -187,6 +190,14 @@ class FakeHBC:
             self.reply(conn, 0, json.dumps(st).encode())
         elif magic == b"HBCM":
             self.reply(conn, *self.mii_faces)
+        elif magic == b"HBCQ":
+            if self.mii_db_status:
+                self.reply(conn, self.mii_db_status, b"No Mii database: open the Mii Channel once")
+                return
+            self.make_dirs("sd:/mii")
+            self.files["sd:/mii/RFL_DB.dat"] = self.mii_db_wrong or self.mii_db
+            crc = zlib.crc32(self.mii_db) & 0xffffffff
+            self.reply(conn, 0, f"Saved sd:/mii/RFL_DB.dat: 3 Miis, CRC-32 {crc:08x}".encode())
         elif magic == b"HBCX" and self.agent:
             # protocol 5: only for this app's name (11 bytes) or with the force flag
             name = hdr[5:16].rstrip(b"\0").decode()
@@ -450,6 +461,44 @@ class HBCToolTest(unittest.TestCase):
         self.fake.version = "1.10.19"
         with self.assertRaises(SystemExit):
             self.cli("mii-faces")
+
+    def test_mii_db(self):
+        crc = zlib.crc32(self.fake.mii_db) & 0xffffffff
+        saved = f"Saved sd:/mii/RFL_DB.dat: 3 Miis, CRC-32 {crc:08x}"
+        self.fake.version = "1.16.14"
+        self.assertEqual(self.cli("mii-db"), saved + "\n")
+        self.assertEqual(hbc.mii_db(WII), (True, saved, crc))
+        # --get: fetched, checked against HBC's CRC-32, into a file or a folder.
+        out = self.tmp / "backup.dat"
+        printed = self.cli("mii-db", "--get", str(out))
+        self.assertEqual(out.read_bytes(), self.fake.mii_db)
+        self.assertIn(f"-> {out} (779968 bytes, CRC-32 {crc:08x})", printed)
+        folder = self.tmp / "dbs"
+        folder.mkdir()
+        self.cli("mii-db", "--get", str(folder))
+        self.assertEqual((folder / "RFL_DB.dat").read_bytes(), self.fake.mii_db)
+        # A copy that does not match what HBC said is refused, not written.
+        try:
+            self.fake.mii_db_wrong = self.fake.mii_db[:-1] + b"x"
+            bad = self.tmp / "bad.dat"
+            with self.assertRaisesRegex(SystemExit, "CRC-32"):
+                self.cli("mii-db", "--get", str(bad))
+            self.assertFalse(bad.exists())
+        finally:
+            self.fake.mii_db_wrong = None
+        # HBC's failure: its message, exit 1, nothing fetched.
+        try:
+            self.fake.mii_db_status = -15
+            with self.assertRaises(SystemExit) as caught:
+                self.cli("mii-db", "--get", str(self.tmp / "none.dat"))
+            self.assertEqual(caught.exception.code, 1)
+            self.assertFalse((self.tmp / "none.dat").exists())
+        finally:
+            self.fake.mii_db_status = 0
+        # An HBC before 1.16.14 has no HBCQ: refused before asking.
+        self.fake.version = "1.16.13"
+        with self.assertRaises(SystemExit):
+            self.cli("mii-db")
 
     def test_version_and_status(self):
         self.assertEqual(hbc.version(WII), "1.2.0")

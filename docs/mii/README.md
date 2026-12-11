@@ -67,6 +67,21 @@ The file is RFL's `RFLiDatabase` (`RFLi_Database.h`,
     no lock. So a program that writes the file while the Mii Channel or a
     game using RFL runs is overwritten at that program's next save.
 
+### A copy on the SD card: Save Mii database
+
+**HOME > HBC > Save Mii database** (or `hbc.py mii-db`, request `HBCQ`,
+HBC 1.16.14) copies the file byte for byte to `sd:/mii/RFL_DB.dat`
+(`channel/channelapp/source/miidb.c`): a backup of the Wii's own Miis,
+and a file PC tools read with `mii_db_attach`. It reads the NAND the way
+the avatar and the Mii picker do (`mii_db_load`, read only; `/shared2` needs
+no NAND rights) and opens nothing on the NAND for writing. The copy goes to
+`RFL_DB.dat.part`, is read back and checked (size, CRC-32, and
+`mii_db_attach`'s checks: the magics, the CRC-16, the hidden database's
+links), then renamed into place. The toast gives the number of Miis in the
+Mii Channel and the copy's CRC-32; `hbc.py mii-db --get LOCAL` also fetches
+it and checks both. A Wii whose Mii Channel was never opened has no file:
+the toast says so.
+
 ### The hidden database
 
 The hidden database holds Miis that reach this Wii from elsewhere: on

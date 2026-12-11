@@ -27,6 +27,7 @@
 #include "devnet.h"
 #include "loader.h"
 #include "miires.h"
+#include "miidb.h"
 #include "avatar.h"
 #include "miipick.h"
 #include "miiplay.h"
@@ -631,6 +632,16 @@ bool devnet_handle(s32 s, const u8 *hdr, u32 client_ip) {
 
 		if (res >= 0)
 			avatar_reload();
+
+		devfile_reply(s, res < 0 ? res : 0, msg, strlen(msg));
+		return true;
+	}
+
+	if (!memcmp(hdr, "HBCQ", 4)) {
+		// HOME > HBC > Save Mii database, from the PC (`hbc.py mii-db`): the
+		// reply is the toast's text, status 0 or the error.
+		char msg[64];
+		s32 res = miidb_save(msg, sizeof(msg));
 
 		devfile_reply(s, res < 0 ? res : 0, msg, strlen(msg));
 		return true;
