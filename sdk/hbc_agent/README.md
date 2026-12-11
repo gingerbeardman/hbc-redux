@@ -4,7 +4,7 @@
 
 | | |
 | --- | --- |
-| **Files** | [`hbc_agent.h`](hbc_agent.h) and `libhbcagent.a` (build it with `make -C sdk/hbc_agent`) |
+| **Files** | [`hbc_agent.h`](hbc_agent.h) (with [`hbc_remote_input.h`](hbc_remote_input.h) beside it) and `libhbcagent.a` (build it with `make -C sdk/hbc_agent`) |
 | **Needs** | libogc 3.x (or libogc2, or libogc 1.x), libfat, zlib, a Wii on the same network as the PC; `-lwiiuse -lbte` for the HOME overlay |
 | **Licence** | GPL v2 or later (see [below](#licence)) |
 | **Changes on the Wii** | Nothing lasting, but it opens TCP port 4299 (see [below](#what-it-changes-on-the-wii)) |
@@ -23,11 +23,16 @@ Link the agent into a development build and `tools/hbc.py` keeps working
 while your app runs:
 
 - `status`, the file commands and `log` reach your app instead of HBC.
-- `run` and `send` ask the app to exit to HBC before sending the next build.
+- `run --app NAME` and `send --app NAME` ask the app to exit to HBC before
+  sending the next build. NAME is the config's `name`: the agent exits only
+  for its own name (or `--force`), and an upload sent straight to the app is
+  refused while the app runs on, so on a shared Wii nobody else's run stops it.
 - A crash comes back to the PC as a report, not a frozen screen.
 - It guards the app against a stack overflow, `assert()` and `abort()`, and a
   hang, and writes the SD and USB caches back at exit.
 - It can show a HOME overlay in HBC's style over your game's last frame.
+- `hbc_agent_input_poll()` gives the app the PC's pointer and buttons
+  (Porthole, `hbc.py input`) as one more controller.
 
 ## Quick start
 
@@ -55,7 +60,7 @@ int main(int argc, char **argv) {
 Then, on the PC:
 
 ```sh
-python3 tools/hbc.py run myapp.dol                 # again and again: each run replaces the last
+python3 tools/hbc.py run --app myapp myapp.dol     # again and again: each run replaces the last
 python3 tools/hbc.py status                        # the app's name, uptime, memory, agent stack
 python3 tools/hbc.py get sd:/apps/myapp/save.dat   # while the app runs
 python3 tools/hbc.py crash --elf myapp.elf         # after a crash: where it happened
@@ -113,7 +118,7 @@ include to get only the crash block and kept-log layouts, as HBC itself does.
 | `s32 hbc_agent_stop(void)` | Undoes `hbc_agent_init()` completely, before the app hands the console to something else without `exit()`: threads ended, listening socket and connection closed (a transfer in progress fails for its client), hang watchdog off, hooks restored (vertical blank callback, stack breakpoint, Reset and Power, reset function, stdout and stderr, crash handler; a hook the app replaced since keeps the app's), overlay sounds and threads gone. It does not unmount, flush or shut down the network, write a crash report or kept log, or return to HBC. Call it from any app thread with interrupts on, never from the overlay's callbacks. Returns within about a second: 0, or `-ETIMEDOUT` when an agent thread was blocked in IOS (everything else is still undone). Calling it twice, or before `hbc_agent_init()`, returns 0. Afterwards `hbc_agent_alive()` and `hbc_agent_hold()` do nothing, `hbc_agent_exit_requested()` and `hbc_agent_home_pending()` are false and `hbc_agent_home()` returns `-ENODEV`, until `hbc_agent_init()` again. |
 | `HBC_AGENT_HAS_STOP` | Defined when this header has `hbc_agent_stop()` and `hbc_agent_listen()`. Use `#ifdef` for apps that build against older copies. |
 | `s32 hbc_agent_listen(bool on)` | The DEV > "hbc.py connection" switch, for the app. `false` closes the listening socket on TCP 4299 (ending a transfer in progress with an error for its client) and leaves the network as the app has it, until `true`. Returns once the port is free: 0, or `-ETIMEDOUT` after about a second. `true` listens again on the agent's next loop and returns at once. Does nothing and returns 0 before `hbc_agent_init()`, after `hbc_agent_stop()`, or with `no_network`. |
-| `bool hbc_agent_exit_requested(void)` | True once `hbc.py exit` or `hbc.py run` asked the app to exit. |
+| `bool hbc_agent_exit_requested(void)` | True once `hbc.py exit --app NAME` or `hbc.py run --app NAME` asked the app to exit. |
 | `s32 hbc_agent_net_wait(u32 ms)` | Waits up to `ms` for the network: 0 when it is up, else a negative error. |
 | `void hbc_agent_fatal(u32 code, const char *fmt, ...)` | Stops the app on a failure that is not a CPU exception and reports it like one (`hbc.py crash`): the caller's backtrace, your `code` (never interpreted) and a printf-style reason cut to 63 characters, also printed so it ends the kept log. Then calls `exit(0)`, so `atexit` handlers and the SD and USB caches still run; if `exit()` has not reloaded HBC 15 s later, the monitor thread takes [the way out](#the-way-out). Does not return. Works before `hbc_agent_init()`, but without the monitor. |
 | `void hbc_agent_fatal_now(u32 code, const char *fmt, ...)` | The same, straight to the way out, for when the app's state cannot be trusted (a lock may be held, or IOS may be stuck). Does not return. |
@@ -123,6 +128,7 @@ include to get only the crash block and kept-log layouts, as HBC itself does.
 | `s32 hbc_agent_home_fb(rmode, void *fb0, void *fb1)` | The same, drawing into framebuffers the app lends it: each at least `fbWidth * xfbHeight * 2` bytes, 32-byte aligned, in MEM1 or MEM2, and not the one on screen. `fb1` may be NULL (one buffer; the menus may tear while they slide). The overlay reads the app's frame in place and needs no memory of its own. |
 | `bool hbc_agent_home_pending(void)` | True once when `hbc.py key h` asked for the overlay. |
 | `void hbc_agent_home_close(void)` | Closes the open overlay as B at the top would, so `hbc_agent_home()` returns. Call it from the config's `on_frame` when the app has to act outside the overlay (HBC shows its network countdown this way). Does nothing while no overlay is open. |
+| `void hbc_agent_input_poll(hbc_remote_input *out)` | The PC's pointer and held buttons (`HBCI`: Porthole, `hbc.py input`) as one more controller, from `hbc_remote_input.h` (which `hbc_agent.h` includes): `down`, `held` and `up` in `HBC_INPUT_*` masks (not WPAD's), and while `pointing`, `x` and `y` from 0 to 65535 across the picture. Call it once per frame from the thread that opens the overlay, never while the overlay is open (it polls itself). After 500 ms with no snapshot `active` goes false and held buttons are reported released once. `HBC_AGENT_HAS_INPUT_POLL` is defined when it exists; protocol in [docs/devnet.md](../../docs/devnet.md#a-pointer-and-buttons-from-the-pc-hbci). |
 | `void hbc_agent_push_keys(const char *keys)` | Presses overlay keys as `hbc.py key` does: each of `udlrabh12w` is up, down, left, right, A, B, HOME, 1, 2 and WAV, one every 12 frames; other characters are skipped. For another input device, such as a USB keyboard read from `on_frame`. `HBC_AGENT_HAS_PUSH_KEYS` is defined when it exists. |
 | `void hbc_agent_toast(const char *msg)` | Shows a short message at the top of the overlay for a few seconds. From `on_save` or a slot item it replaces the overlay's own "Saved" or "Couldn't save". |
 | `void hbc_agent_set_slot(int slot, const char *label, void (*press)(void *user), void *user)` | Sets one of the two bar buttons beside Exit: slot 0 on its left (blank by default), slot 1 on its right (Shot by default). `press` runs in the app's thread after the overlay closes. A NULL `label` restores the default. |

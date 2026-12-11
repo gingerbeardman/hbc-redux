@@ -3,10 +3,10 @@
 //
 // One thread, below the app's, accepts connections on the Wiiload port and
 // answers HBCV, HBCS, HBCF (the same file requests as HBC, from
-// channel/channelapp/source/devfile.c), HBCN and HBCX (exit to HBC). A
-// Wiiload upload (HAXX) cannot run here; the agent answers it by exiting to
-// HBC, so the client's next attempt reaches HBC itself. `hbc.py run` does
-// that sequence for you. It also keeps the app's recent output for the
+// channel/channelapp/source/devfile.c), HBCN and HBCX (exit to HBC, when it
+// names this app). A Wiiload upload (HAXX) cannot run here; the agent closes
+// it and the app runs on, as an upload names no app. `hbc.py run --app NAME`
+// asks the app to exit by name first. It also keeps the app's recent output for the
 // overlay's Log page (overlay.c, which is linked only by apps that call
 // hbc_agent_home()).
 
@@ -44,13 +44,20 @@
 #include "tcp.h"
 #include "discover.h"
 #include "agent_int.h"
+#include "remote_input.h"
 
 #define HBC_NETLOG_LAYOUT_ONLY
 #include "../hbc_netlog/hbc_netlog.h"
 #include "hbc_agent.h"
 
 #define AGENT_STACK (12 * 1024)
-#define AGENT_PROTO 4
+#define AGENT_PROTO 5
+// HBCX (protocol 5): byte 4 is flags, bytes 5-15 the name of the app to stop
+// (the first 11 bytes of the name it gives itself, NUL-padded). The agent
+// exits only when the name is its own or the force flag is set, so a client
+// meaning another app on a shared Wii cannot stop this one.
+#define HBCX_FORCE 0x01
+#define HBCX_NAME_MAX 11
 #define AGENT_DEFAULT_PRIO 40
 // Transfers run a little above the agent's idle priority, still below the
 // app's main thread.
@@ -165,6 +172,22 @@ static u32 lastlog_why;
 // The app's name for a record, unless the app's crash took the pointer.
 static const char *record_name(void) {
 	return cfg.name && agent_ram((u32) cfg.name, 1) ? cfg.name : "app";
+}
+
+// Whether an HBCX names this app (or forces): see HBCX_FORCE.
+static bool exit_meant_for_us(const u8 *hdr) {
+	const char *name = record_name();
+	char target[HBCX_NAME_MAX + 1];
+
+	if (hdr[4] & HBCX_FORCE)
+		return true;
+	memcpy(target, hdr + 5, HBCX_NAME_MAX);
+	target[HBCX_NAME_MAX] = 0;
+	if (!target[0])
+		return false;	// an unnamed request (a client older than protocol 5)
+	if (strlen(target) < HBCX_NAME_MAX)
+		return !strcmp(name, target);
+	return !strncmp(name, target, HBCX_NAME_MAX);
 }
 
 // Runs wherever the app stops, in an exception too (FP off): integer only.
@@ -434,10 +457,34 @@ static void send_screen(s32 s) {
 	}
 }
 
+// ---- A pointer and buttons from the PC (HBCI) ----------------------------
+
+static remote_state remote_input;
+
+void hbc_agent_input_poll(hbc_remote_input *out) {
+	u32 level;
+
+	if (!out)
+		return;
+	_CPU_ISR_Disable(level);
+	remote_poll(&remote_input, ticks_to_millisecs(gettime()), out);
+	_CPU_ISR_Restore(level);
+}
+
 static u16 get_u16(const u8 *p);
 static int lasting_json(char *buf, size_t size);
 
 bool hbc_agent_handle(s32 s, const u8 *hdr) {
+	if (!memcmp(hdr, "HBCI", 4)) {
+		u32 level;
+		int result;
+
+		_CPU_ISR_Disable(level);
+		result = remote_push(&remote_input, hdr, ticks_to_millisecs(gettime()));
+		_CPU_ISR_Restore(level);
+		devfile_reply(s, result == -1 ? -EINVAL : result == -2 ? -EBUSY : 0, NULL, 0);
+		return true;
+	}
 	if (!memcmp(hdr, "HBCK", 4)) {
 		u8 k[KEYS];
 		u32 n = get_u16(hdr + 4);
@@ -682,17 +729,21 @@ static void handle(s32 s, const u8 *hdr, u32 client_ip) {
 		free(reply);
 	} else if (hbc_agent_handle(s, hdr)) {
 	} else if (!memcmp(hdr, "HBCX", 4)) {
-		devfile_reply(s, 0, NULL, 0);
-		tcp_close(s);
-		if (state == AGENT_RUNNING)
-			agent_exit();
-		return;
+		if (!exit_meant_for_us(hdr)) {
+			devfile_reply(s, -EBUSY, NULL, 0);
+		} else {
+			devfile_reply(s, 0, NULL, 0);
+			tcp_close(s);
+			if (state == AGENT_RUNNING)
+				agent_exit();
+			return;
+		}
 	} else if (!memcmp(hdr, "HAXX", 4)) {
 		// Uploads need HBC's loader. Close without reading, so the client
-		// sees the upload fail, and go back to HBC for the retry.
+		// sees the upload fail. The app keeps running: an upload names no
+		// app, and on a shared Wii it may be meant for HBC after someone
+		// else's app. Clients ask with a named HBCX first (tools/hbc.py).
 		net_close(s);
-		if (state == AGENT_RUNNING)
-			agent_exit();
 		return;
 	} else {
 		devfile_reply(s, -ENOSYS, NULL, 0);
@@ -1272,6 +1323,7 @@ s32 hbc_agent_init(const hbc_agent_config *config) {
 	if (state == AGENT_RUNNING)
 		return -EALREADY;
 
+	memset(&remote_input, 0, sizeof(remote_input));
 	memset(&cfg, 0, sizeof(cfg));
 	if (config)
 		cfg = *config;

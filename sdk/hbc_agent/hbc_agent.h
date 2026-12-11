@@ -8,10 +8,15 @@
  *
  *   hbc.py status              the app's name, uptime and memory
  *   hbc.py ls/get/put/rm/sync  files on any device the app has mounted
- *   hbc.py run new.dol         asks the app to exit to HBC, then sends new.dol
- *   hbc.py exit                asks the app to exit to HBC
+ *   hbc.py run --app NAME new.dol  asks the app to exit to HBC, then sends new.dol
+ *   hbc.py exit --app NAME     asks the app to exit to HBC
  *   hbc.py crash               after a crash: exception, registers, backtrace
  *   hbc.py key / screen        drive the HOME overlay, grab the TV picture
+ *   hbc.py input               a pointer and buttons, hbc_agent_input_poll()
+ *
+ * NAME is the config's name. The agent exits only for a request naming it (or
+ * one forced with --force), so on a shared Wii nobody else's run stops it; an
+ * upload sent straight to the running app is refused, and the app runs on.
  *
  * hbc_agent_home() (below) adds a HOME overlay in HBC's style: a status
  * strip with DEV, Exit, Shot and WiiMote menus over the game's last frame.
@@ -466,6 +471,18 @@ s32 hbc_agent_home_fb(const struct _gx_rmodeobj *rmode, void *fb0, void *fb1);
  * to act outside the overlay (HBC shows its network countdown this way).
  * Does nothing while no overlay is open. */
 void hbc_agent_home_close(void);
+
+/* A pointer and buttons from the PC (HBCI: Porthole, `hbc.py input`), as one
+ * more controller. Poll once per game frame, from the thread that opens the
+ * HOME overlay; while the overlay is open it polls itself, so don't poll from
+ * on_frame or another thread. Merge down/held/up (HBC_INPUT_* masks, not
+ * WPAD's) with the app's own input, and when pointing, map x and y from
+ * 0..65535 to the app's picture. After 500 ms without a snapshot the input
+ * goes inactive, reporting any held buttons released once. Linking the agent
+ * alone changes nothing in WPAD: an app sees this input only by polling it. */
+#define HBC_AGENT_HAS_INPUT_POLL 1
+#include "hbc_remote_input.h"
+void hbc_agent_input_poll(hbc_remote_input *out);
 
 /* True once when `hbc.py key h` asked for the overlay: check it next to the
  * HOME button, `if ((down & WPAD_BUTTON_HOME) || hbc_agent_home_pending())`. */

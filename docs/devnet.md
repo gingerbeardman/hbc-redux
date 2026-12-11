@@ -52,7 +52,7 @@ Error numbers are newlib's, not the host's: for example `EBADMSG` is 77 and
 | `HBCA` | name length (u16 at 4), flags (u16 at 6) | the name, UTF-8, up to 63 bytes in all with an optional NUL and file after it | empty; the play log's name for the next Wiiload upload, kept 2 minutes (protocol 5). The receive dialog shows the file (hbc.py sends `<app>/boot.dol`) with the sender's address below, else the name; an older HBC reads the name alone. Flag 1 installs a ZIP upload without asking (protocol 6); the length may then be 0 |
 | `HBCL` | zero | none | the kept log: `HBCL 1 <why> <uptime_ms> <app>\n` then the text; `ENOENT` when there is none (protocol 4) |
 | `HBCM` | zero | none | HOME > HBC > Save Mii faces: copies the Wii Menu's `RFL_Res.dat` to `sd:/mii/RFL_Res.dat`, and (1.10.26) the Mii Channel's `maleBody.brres` and `femaleBody.brres` beside it (1.12.2: and its `effect_nigaoe.breff` and `.breft`, when it has them); the reply body is the message the toast shows, with status 0 or the error (HBC 1.10.20; [mii/README.md](mii/README.md#the-face-models-rfl_resdat)) |
-| `HBCX` | zero | none | empty; an [agent](#in-app-agent) app then exits to HBC (protocol 3) |
+| `HBCX` | flags (bit 0 force), then the app's name (11 bytes, NUL-padded) | none | empty; an [agent](#in-app-agent) app then exits to HBC (protocol 3). From agent protocol 5 only when the name is its own (the first 11 bytes of the name it gives itself) or bit 0 is set; otherwise `EBUSY` and the app keeps running |
 | `HBCH` | pages (u16 at 4: bit 0 System, 1 Video, 2 Storage, 3 USB, 4 Network; 0 for all) | none | JSON: the hardware and settings DEV > Info shows, `{"System":{"Console":"...",...},"Video":{...},"Storage":{...},"USB":{...},"Network":{...}}` (HBC 1.9.6 and its agent). In an app that never started libogc's USB, the USB page starts it and leaves it running. |
 
 ### Status
@@ -562,10 +562,11 @@ An app linked with [`sdk/hbc_agent`](../sdk/hbc_agent/README.md) answers on port
 | `HBCS` | JSON status: `"agent":true`, `app`, `app_version`, `uptime_ms`, IOS, memory, `agent_stack_used`/`agent_stack_size`, `ip`, mounted devices (`inserted`, `device`), `log`, `last`, `exit_requested` |
 | `HBCF` | every file op above, on the devices the app mounted |
 | `HBCN` | sets the log target for the apps after this one |
-| `HBCX` | replies, then the app exits to HBC |
+| `HBCX` | protocol 5: when it names this app (or bit 0 of byte 4 forces), replies, then the app exits to HBC; otherwise `EBUSY`, and the app keeps running. Older agents exit for any `HBCX` |
 | `HBCK` | header bytes 4-5: a count (at most 64), then that many of `udlrabh12w`; queued as controller presses (`h` is HOME, `1` and `2` the remote's buttons, `w` Test's speaker.wav button, which apps check with `hbc_agent_home_pending()`) |
 | `HBCP` | reply header, then u32 width, u32 height, and the YUYV framebuffer the VI is showing |
-| `HAXX` | closes the connection without reading, then exits to HBC: the upload fails once, and the retry reaches HBC |
+| `HBCI` | a pointer and held buttons from the PC, for apps that call `hbc_agent_input_poll()` ([below](#a-pointer-and-buttons-from-the-pc-hbci)); empty reply |
+| `HAXX` | closes the connection without reading; the app keeps running (protocol 5: an upload names no app, and on a shared Wii it may be meant for HBC after someone else's app). Ask the app to exit with a named `HBCX` first, as `tools/hbc.py` send and run do |
 
 The agent is HBC's own `devfile.c`, `devstream.c` and `tcp.c` built into a
 library, with two transfer slots instead of four and a 16 KiB worker stack.
@@ -637,7 +638,7 @@ the same switch as the overlay's DEV "hbc.py connection", which shows it.
 ### HOME overlay
 
 HBC 1.7.0's own HOME menu is the overlay (`channel/channelapp/source/home.c`,
-agent config `no_network`), so HBC also answers `HBCK` and `HBCP`: its
+agent config `no_network`), so HBC also answers `HBCK`, `HBCP` and `HBCI`: its
 `devnet.c` hands them to `hbc_agent_handle()`. While the overlay is open,
 HBC's main loop is paused, and the overlay's per-frame hook
 (`loader_signal_threads`) keeps the loader thread accepting connections.
@@ -686,6 +687,60 @@ mono, up to 60 s.
 In `status`, each remote's `spk` is `[sent, skipped, wrapped, worst gap in us,
 fewest free ACL buffers, most, sniff]`. `wrapped` counts ticks where lwbt's
 buffer count had gone below zero.
+
+### A pointer and buttons from the PC (HBCI)
+
+HBC and the agent take a 16-byte `HBCI` header on port 4299 and give the
+usual reply (status, no body). It makes the PC one more controller: a
+pointer and the Wii Remote's buttons, sent by Porthole (with the Wii's
+picture from its capture card) or `hbc.py input`. An HBC without it answers
+that the request is unknown.
+
+| Bytes | Meaning |
+| --- | --- |
+| 0-3 | `HBCI` |
+| 4 | Format: 1 |
+| 5 | Flags: bit 0 the pointer is on the picture; bit 1 let go. No other bits. Let go is alone, with no buttons |
+| 6-7 | X, big-endian, 0-65535 left to right |
+| 8-9 | Y, big-endian, 0-65535 top to bottom |
+| 10-11 | Buttons held, big-endian |
+| 12-15 | Zero |
+
+Buttons, bits 0-10: A, B, HOME, Up, Down, Left, Right, Plus, Minus, 1, 2
+(`HBC_INPUT_*` in `sdk/hbc_agent/hbc_remote_input.h`, not WPAD's masks). A
+wrong format, flag, button or reserved byte gets `EINVAL` and changes
+nothing. X and Y cover the Wii's picture without the capture's borders; the
+Wii maps them to its own screen. The pointer flag is separate from the
+buttons, so a keyboard can play without a pointer.
+
+The PC sends the whole state on every move, press and release, and at least
+every 250 ms while it has control, one request at a time (the server closes
+each connection after its reply); about 30 a second is a good start. The Wii
+merges moves but keeps every press and release in order, with its place, in
+a 32-entry queue, taking one entry per frame. A full queue answers `EBUSY`:
+send that change again before later ones. There is one such controller and
+no sign-in, as for every request here; a big transfer can hold input up.
+
+Let go on losing focus, closing the viewer or leaving its picture: it drops
+what is queued. After 500 ms with no snapshot the Wii lets go too, hides the
+pointer and reports held buttons released; a new session reports those
+releases before new presses. While the PC points, its pointer comes before
+the remotes'; their buttons still work. HBC's menu (`controls.c`) and the
+HOME overlay take it themselves. An app takes it only if it asks, once per
+frame from the thread that opens the overlay (the overlay polls it while
+open):
+
+```c
+hbc_remote_input in;
+hbc_agent_input_poll(&in);
+/* Merge in.down, in.held and in.up with the app's own buttons; when
+ * in.pointing, map in.x and in.y from 0..65535 to the app's picture;
+ * HBC_INPUT_HOME is a HOME press, as hbc_agent_home_pending(). */
+```
+
+`hbc_agent.h` defines `HBC_AGENT_HAS_INPUT_POLL` when it exists, so an app
+can still build against an older SDK. The state machine is `sdk/hbc_agent/remote_input.h`;
+`tests/host/test_remote_input.py` runs it on the PC.
 
 ### Crash reports
 

@@ -10,11 +10,13 @@
 #include "controls.h"
 #include "gfx.h"
 #include "../../../sdk/hbc_agent/hbc_agent.h"
+#include "../../../sdk/hbc_agent/remote_wpad.h"
 #include "keyboard.h"
 #include "bootlog.h"
 #include "usbstart.h"
 
 static s32 pointer_owner = -1;
+static hbc_remote_input remote_input;	// the PC's pointer and buttons (HBCI)
 WPADData *wpads[WPAD_MAX_WIIMOTES];
 
 static int rumbling = 0;
@@ -202,6 +204,12 @@ void controls_scan (u32 *down, u32 *held, u32 *up) {
 		++queued_tail;
 	}
 
+	// The PC's pointer and buttons (HBCI: Porthole, hbc.py input).
+	hbc_agent_input_poll (&remote_input);
+	bd |= remote_wpad (remote_input.down) << 16;
+	bh |= remote_wpad (remote_input.held) << 16;
+	bu |= remote_wpad (remote_input.up) << 16;
+
 	if(last_owner >= 0 && last_owner != pointer_owner && rumbling) {
 		WPAD_Rumble (last_owner, 0);
 		if(pointer_owner >= 0)
@@ -227,6 +235,14 @@ bool controls_queue_press(u32 buttons) {
 }
 
 bool controls_ir (s32 *x, s32 *y, f32 *roll) {
+	// The PC's pointer comes first while its snapshots keep coming.
+	if (remote_input.pointing) {
+		*x = (u32) remote_input.x * (view_width - 1) / 65535;
+		*y = (u32) remote_input.y * (view_height - 1) / 65535;
+		if (roll)
+			*roll = 0;
+		return true;
+	}
 	if (pointer_owner >= 0 && wpads[pointer_owner] && wpads[pointer_owner]->ir.valid) {
 		*x = wpads[pointer_owner]->ir.x - 64;
 		*y = wpads[pointer_owner]->ir.y - 64;

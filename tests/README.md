@@ -21,6 +21,7 @@ test's own docstring: edit the docstring, then run the script.
 | [`overlay_preview/`](host/overlay_preview/) | Build and run the overlay preview, then write PNG files and a contact sheet. |
 | [`panic_host/`](host/panic_host/) | Host test of the crash screen's logic: channel/channelapp/source/panic_core.h and the stub's channel/channelapp/stub/ipc_wait.h. |
 | [`release_version.py`](host/release_version.py) | Check that the channel and retail WAD use the same release SemVer. |
+| [`remote_input_host/`](host/remote_input_host/) | The HBCI state machine (sdk/hbc_agent/remote_input.h) on the PC, for tests/host/test_remote_input.py. |
 | [`run_parallel.py`](host/run_parallel.py) | Run every tests/host/test_*.py at once, one process per file: the same tests as `python -m unittest discover -s tests/host`, in about the time of the slowest file (about 25 s against 2 minutes one after another). |
 | [`slotled_host/`](host/slotled_host/) | sdk/slotled's pure parts on a PC, for tests/host/test_slotled.py. |
 | [`stub_layout.sh`](host/stub_layout.sh) | The reload stub is linked at 0x80001800, its BSS stays clear of the low-memory state and its image ends before the return-title words at 0x80002f00. |
@@ -53,6 +54,7 @@ test's own docstring: edit the docstring, then run the script.
 | [`test_overlay_ui.py`](host/test_overlay_ui.py) | Build tests/host/overlay_preview/preview.c with the host compiler and check that the overlay's scripted walk through every menu reaches each page and closes. |
 | [`test_panic_host.py`](host/test_panic_host.py) | Build tests/host/panic_host/test.c on the host: the crash screen's plain logic (channel/channelapp/source/panic_core.h: where a stack walk may read, the backtrace, the cause text, the crash block `hbc.py crash` reads) and the stub's IPC wait (channel/channelapp/stub/ipc_wait.h: a limit, late replies taken). |
 | [`test_pywii.py`](host/test_pywii.py) | Python 3 checks for PyWii that need no Wii keys. |
+| [`test_remote_input.py`](host/test_remote_input.py) | The PC's pointer and buttons (HBCI): the Wii's state machine (sdk/hbc_agent/remote_input.h) built with the host C compiler, and the header hbc.py's send_input() puts on the wire. |
 | [`test_replug_checks.py`](host/test_replug_checks.py) | Host checks of the replug tests' own logic (tests/lib/replug_checks.py, tests/wii/wii_replug.py): what counts as a device being gone or present, and that the attended Wii test runs only as a bench job and never on a production Wii. |
 | [`test_sideways_remote.py`](host/test_sideways_remote.py) | The agent's Sideways remote (sdk/hbc_agent/sideways.h) on synthetic accelerometer reports: when a remote counts as sideways, and its D-pad turned. |
 | [`test_slotled.py`](host/test_slotled.py) | The slot light library (sdk/slotled) on a PC: brightness, the effect builders and the step engine, and the SYSCONF patcher. |
@@ -89,6 +91,7 @@ test's own docstring: edit the docstring, then run the script.
 | [`dolphin_network_retry.py`](dolphin/dolphin_network_retry.py) | A failed network start is cleaned up, then retried without a reload. |
 | [`dolphin_ogc_crash.py`](dolphin/dolphin_ogc_crash.py) | Crash an agent app in Dolphin, and check the agent recorded it and handed the crash on to libogc's crash screen. |
 | [`dolphin_options_edges.py`](dolphin/dolphin_options_edges.py) | Options > Grid edges in Dolphin (PR 7): the retail WAD in a throwaway NAND. |
+| [`dolphin_remote_input.py`](dolphin/dolphin_remote_input.py) | The PC's pointer and buttons (HBCI, hbc.py send_input) in Dolphin: HOME opens the overlay with no remote, the PC's pointer moves on it and goes away 500 ms after the last snapshot, A on the HBC slot opens its menu, B and HOME close it again, and a snapshot in an unknown format gets EINVAL. |
 | [`dolphin_replug.py`](dolphin/dolphin_replug.py) | Unplug and replug the emulated SD card while HBC runs, in Dolphin. |
 | [`dolphin_slotled.py`](dolphin/dolphin_slotled.py) | tests/apps/slotled_app's `check` in Dolphin: sdk/slotled's timer, its GPIO writes and its SYSCONF read run without a fault, and the report says what a Wii's would (tests/wii/wii_slotled.py checks it the same way). |
 | [`dolphin_smoke.py`](dolphin/dolphin_smoke.py) | Boot the channel DOL in an isolated Dolphin profile and check it over TCP. |

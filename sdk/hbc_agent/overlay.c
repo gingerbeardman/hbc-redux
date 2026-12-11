@@ -1543,11 +1543,25 @@ static void act(int action, int arg, void *user) {
 }
 
 static int last_chan = -1;
+static hbc_remote_input remote_input;
 
 static unsigned read_input(void) {
 	static u32 key_wait;
 	unsigned out = 0;
 	int chan;
+
+	// The PC's pointer and buttons (HBCI), polled here while the overlay is
+	// open.
+	hbc_agent_input_poll(&remote_input);
+	{
+		unsigned b = remote_input.down;
+
+		out |= (b & HBC_INPUT_A ? OV_A : 0) | (b & HBC_INPUT_B ? OV_B : 0) |
+			   (b & HBC_INPUT_HOME ? OV_HOME : 0) | (b & HBC_INPUT_UP ? OV_UP : 0) |
+			   (b & HBC_INPUT_DOWN ? OV_DOWN : 0) | (b & HBC_INPUT_LEFT ? OV_LEFT : 0) |
+			   (b & HBC_INPUT_RIGHT ? OV_RIGHT : 0) | (b & HBC_INPUT_1 ? OV_1 : 0) |
+			   (b & HBC_INPUT_2 ? OV_2 : 0) | (b ? OV_ANY : 0);
+	}
 
 	// Keys from the PC, one every 12 frames so animations can finish.
 	if (key_wait)
@@ -1762,6 +1776,14 @@ static s32 home(const GXRModeObj *rmode, void *fb0, void *fb1) {
 		ir_update(r.w, r.h);
 		pressed = read_input();
 		pointing = ir_read(px, py, pa);
+		if (remote_input.pointing) {
+			// The PC's pointer takes over while its snapshots keep coming.
+			px[0] = (u32) remote_input.x * (r.w - 1) / 65535;
+			py[0] = (u32) remote_input.y * (r.h - 1) / 65535;
+			pa[0] = 0;
+			pointing = 1;
+			last_chan = 0;
+		}
 		ov_point(ui, px, py, pa, pointing, last_chan);
 		us = ticks_to_microsecs(diff_ticks(t0, gettime()));
 		if (us > cost.input_max_us)

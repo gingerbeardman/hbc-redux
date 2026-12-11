@@ -12,6 +12,7 @@ import json
 import os
 import select
 import re
+import shlex
 import shutil
 import socket
 import struct
@@ -283,19 +284,66 @@ def foreign_app_check(wii):
                        f"bench job; not exiting it")
 
 
-def exit_app(wii, seconds=90):
-    """Ask a running agent app to exit, then wait for HBC. Returns whether an
-    app was running."""
+HBCX_FORCE = 0x01
+HBCX_NAME_MAX = 11   # bytes of the app's name an HBCX carries (protocol 5 agents)
+
+
+def exit_request(name=None, force=False):
+    """An HBCX header: flags, then the name of the app meant (agents from
+    protocol 5 exit only for their own name, or when forced)."""
+    target = (name or "").encode("utf-8", "replace")[:HBCX_NAME_MAX]
+    return b"HBCX" + bytes((HBCX_FORCE if force else 0,)) + target.ljust(HBCX_NAME_MAX, b"\0")
+
+
+def running_app(wii):
+    """The name of the agent app running, or None when HBC itself answers
+    (or nothing does)."""
     try:
-        running = is_agent(version(wii))
+        if not is_agent(version(wii)):
+            return None
     except (OSError, HBCError):
+        return None
+    try:
+        return status(wii).get("app") or "app"
+    except (OSError, HBCError, ValueError):
+        return "app"
+
+
+def exit_app(wii, seconds=90, app=None, force=False):
+    """Ask the running agent app to exit, then wait for HBC. Returns whether an
+    app was running. app: the name of the app the caller means to stop; when
+    another is running, refuse (HBCError) and leave it. None stops whatever
+    runs (for callers that own the Wii, such as the tests). force: the agent
+    exits even if the name it is sent is not its own."""
+    name = running_app(wii)
+    if name is None:
         return False
-    if not running:
-        return False
+    if app is not None and app != name:
+        raise HBCError(f"Wii busy: {name} is running, not {app}; not exiting it")
     foreign_app_check(wii)
-    request(wii, b"HBCX")
+    try:
+        request(wii, exit_request(name, force))
+    except HBCError as exc:
+        if exc.code == 16:  # EBUSY: the app has another name now
+            raise HBCError(f"Wii busy: the running app is not {name}; not exiting it") from None
+        raise
     hbc_wait(wii, seconds)
     return True
+
+
+def cli_exit_app(wii, flags, what):
+    """exit_app for the command line: a running agent app is stopped only when
+    named (--app NAME) or forced (--force), so a shared Wii's other users keep
+    their runs. what: the command, for the message."""
+    name = running_app(wii)
+    if name is None:
+        return False
+    if not flags.get("force") and flags.get("app") is None:
+        raise HBCError(f"Wii busy: {name} is running (perhaps someone else's); {what} stops it "
+                       f"only with --app {shlex.quote(name)} or --force")
+    if flags.get("force"):
+        return exit_app(wii, force=True)
+    return exit_app(wii, app=flags["app"])
 
 
 def devkit_tool(name):
@@ -424,6 +472,27 @@ def screen(wii):
     if len(body) != 8 + width * height * 2:
         raise HBCError(f"short picture: {len(body)} bytes for {width}x{height}")
     return width, height, body[8:]
+
+
+INPUT_BUTTONS = {name: 1 << i for i, name in enumerate(
+    ("a", "b", "h", "u", "d", "l", "r", "+", "-", "1", "2"))}
+
+
+def send_input(wii, x=0, y=0, buttons="", *, pointing=True, release=False):
+    """Send one HBCI snapshot: a pointer at x, y (0 to 1 across the picture)
+    and the buttons held. While controlling, send one at least every 250 ms
+    (the Wii lets go after 500 ms), one at a time; release=True lets go now.
+    """
+    if not (0 <= x <= 1 and 0 <= y <= 1):
+        raise HBCError("input coordinates must be between 0 and 1")
+    if any(b not in INPUT_BUTTONS for b in buttons):
+        raise HBCError("input buttons: a b h u d l r + - 1 2")
+    if release and buttons:
+        raise HBCError("release cannot hold buttons")
+    mask = sum(INPUT_BUTTONS[b] for b in set(buttons))
+    flags = 2 if release else int(pointing)
+    request(wii, struct.pack(">4sBBHHHI", b"HBCI", 1, flags,
+                             round(x * 65535), round(y * 65535), mask, 0))
 
 
 def send_keys(wii, keys):
@@ -1609,8 +1678,10 @@ Commands
     mv FROM TO          rename or move a file or folder (also between devices)
     order DIR [APP...]  HBC's Custom app order: show it, or set it (meta.xml)
   Apps built with the in-app agent (sdk/hbc_agent/hbc_agent.h)
-    exit                ask the running app to go back to HBC
+    exit --app NAME     ask the running app to go back to HBC (--force: any app)
     key KEYS            press buttons on it: h (HOME), u d l r, a, b, 1, 2, w
+    input X Y [BUTTONS] a pointer (0-1) and held buttons, for HBC or an app
+                        that polls hbc_agent_input_poll(); input release
     screen FILE.png     save a picture of what the TV shows
     crash [--elf ELF]   show the last crash: where, and why
     lastlog             the last app's final output (or a running app's so far)
@@ -1664,7 +1735,7 @@ hbc.py wait [SECONDS]
 Waits until HBC answers (default 90 s) and prints its version. Use it after
 rebooting the Wii or after an app returns to HBC.""",
     "run": """\
-hbc.py run [--name NAME] [--yes] FILE [ARGS...]
+hbc.py run [--name NAME] [--yes] [--app RUNNING | --force] FILE [ARGS...]
 
 Sends FILE (a .dol, .elf or .zip) to the Wii, starts it, and prints what it
 prints until it exits (or --timeout seconds pass). Arguments after FILE go
@@ -1680,19 +1751,23 @@ The app's output reaches the PC if it uses sdk/hbc_netlog/hbc_netlog.h. The PC m
 accept incoming connections on --log-port (4405 by default): allow it once
 in your firewall.
 
-If an agent app is already running, run asks it to exit to HBC first, so
-each run replaces the last. If an agent app crashes, run prints the crash
-report and exits with status 3.
+If an agent app is already running, run stops it only when it is named:
+with --app NAME (the name status shows) run asks that app to exit to HBC
+first, so each run replaces the last; --force stops whatever runs. Without
+either, run says which app is running and leaves it: on a shared Wii it may
+be someone else's. If an agent app crashes, run prints the crash report and
+exits with status 3.
 
     hbc.py run build/myapp.dol level2
     hbc.py run build/myapp.dol -- --verbose""",
     "send": """\
-hbc.py send [--name NAME] [--yes] [--no-wait] FILE [ARGS...]
+hbc.py send [--name NAME] [--yes] [--no-wait] [--app RUNNING | --force] FILE [ARGS...]
 
 Sends FILE to the Wii and starts it, without waiting for output: Wiiload,
 like the devkitPro wiiload tool. A .zip is installed to the SD card after
 you confirm on the Wii, or at once with --yes. --name is the play log's
-name for it (see run).
+name for it (see run). A running agent app is replaced only with --app NAME
+or --force, as for run.
 
 send waits for HBC's verdict: if the Wii cannot load it (not a Wii app, a
 broken transfer, a ZIP declined or not answered within HBC's 10 s), send
@@ -1826,9 +1901,27 @@ updates once the writes stop.
     hbc.py order sd:/apps
     hbc.py order sd:/apps wiixplorer usbloader_gx nintendont""",
     "exit": """\
-hbc.py exit
+hbc.py exit --app NAME
+hbc.py exit --force
 
-Asks the running agent app to exit to HBC, and waits until HBC answers.""",
+Asks the running agent app to exit to HBC, and waits until HBC answers.
+NAME is the app's own name, as status shows it ("app"): if another app is
+running, exit leaves it and says which. A Wii is often shared, so exit stops
+whatever runs only with --force. Agents from protocol 5 check the name
+themselves too (its first 11 bytes), and keep running for a request that
+names another app.""",
+    "input": """\
+hbc.py input X Y [BUTTONS]
+hbc.py input release
+
+Points at X, Y (0 to 1 across the picture, left to right and top to bottom)
+and holds BUTTONS: a b h u d l r + - 1 2 (h is HOME). HBC's menu and the HOME
+overlay take it, and so does an agent app that calls hbc_agent_input_poll().
+A snapshot lasts 500 ms, then the Wii lets go; release lets go at once. For
+continuous control (Porthole), call send_input() from Python instead.
+
+    hbc.py input 0.5 0.5 a
+    hbc.py input release""",
     "key": """\
 hbc.py key KEYS
 
@@ -1949,11 +2042,12 @@ COMMAND_FLAGS = {"-r": ("recursive", ("get", "put", "rm")),
                  "--no-verify": ("no_verify", ("put", "sync")),
                  "--clear": ("clear", ("crash", "order")),
                  "--replace": ("replace", ("mv", "rename")),
-                 "--force": ("force", ("rm",)),
+                 "--force": ("force", ("rm", "send", "run", "exit")),
                  "--yes": ("yes", ("send", "run")),
                  "--no-wait": ("no_wait", ("send",))}
 VALUE_FLAGS = {"--elf": ("elf", ("crash",)),
-               "--name": ("name", ("send", "run"))}
+               "--name": ("name", ("send", "run")),
+               "--app": ("app", ("send", "run", "exit"))}
 
 
 def split_flags(cmd, args):
@@ -2065,7 +2159,7 @@ def main(argv=None):
             print(wait(wii, float(args[0]) if args else 90))
         elif cmd == "send":
             need(1, "FILE [ARG ...]")
-            if exit_app(wii):
+            if cli_exit_app(wii, flags, "send"):
                 print("hbc.py: the running app exited to HBC", file=sys.stderr)
             before = upload_seq(wii)
             send(wii, args[0], args[1:], flags.get("name"), flags.get("yes", False))
@@ -2075,12 +2169,20 @@ def main(argv=None):
                 if result not in ("launched", "unknown"):
                     print(f"hbc.py: {result}", file=sys.stderr)
         elif cmd == "exit":
-            if not exit_app(wii):
+            if not cli_exit_app(wii, flags, "exit"):
                 raise HBCError("no agent app is running (HBC answers itself)")
             print(hbc_wait(wii, 5))
         elif cmd == "key":
             need(1, "KEYS")
             send_keys(wii, "".join(args))
+        elif cmd == "input":
+            if args == ["release"]:
+                send_input(wii, release=True)
+            else:
+                need(2, "X Y [BUTTONS] | release")
+                if len(args) > 3:
+                    raise HBCError("input takes X Y and optional BUTTONS")
+                send_input(wii, float(args[0]), float(args[1]), args[2] if len(args) == 3 else "")
         elif cmd == "buttons":
             need(1, "KEYS")
             send_buttons(wii, "".join(args))
@@ -2152,7 +2254,7 @@ def main(argv=None):
         elif cmd in ("run", "log"):
             if cmd == "run":
                 need(1, "FILE [ARG ...]")
-                if exit_app(wii):
+                if cli_exit_app(wii, flags, "run"):
                     print("[hbc log] the running app exited to HBC", file=sys.stderr, flush=True)
                 if proto(wii) >= 3:
                     request(wii, b"HBCC")  # so a crash after this is this app's
