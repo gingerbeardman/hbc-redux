@@ -96,8 +96,8 @@ msgid "SDGecko Slot B"
 msgstr "SDGecko Slot B"
 
 #: source/dialogs.c:72
-msgid "Sort applications by:"
-msgstr "Ordina applicazioni per:"
+msgid "Sort by:"
+msgstr "Ordina per:"
 
 #: source/dialogs.c:73
 msgid "Name"
@@ -110,18 +110,6 @@ msgstr "Data"
 #: source/dialogs.c:79
 msgid "Custom"
 msgstr "Personale"
-
-#: source/dialogs.c:82
-msgid "Progress:"
-msgstr "Avanzamento:"
-
-#: source/dialogs.c:82
-msgid "Percent"
-msgstr "Percento"
-
-#: source/dialogs.c:82
-msgid "Circle"
-msgstr "Cerchio"
 
 msgid "Grid edges:"
 msgstr "Bordi griglia:"

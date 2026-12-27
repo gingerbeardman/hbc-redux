@@ -43,12 +43,9 @@ static const char *caption_sort_by;
 static const char *caption_sort_name;
 static const char *caption_sort_date;
 static const char *caption_sort_custom;
-static const char *caption_progress;
 static const char *caption_edges;
 static const char *caption_edge_wrap;
 static const char *caption_edge_page;
-static const char *caption_progress_percent;
-static const char *caption_progress_circle;
 static const char *caption_badges;
 static const char *caption_badge_off;
 static const char *caption_badge_on;
@@ -84,17 +81,13 @@ void dialogs_theme_reinit (void) {
 	caption_device_names[2] = _("SDGecko A");
 	caption_device_names[3] = _("SDGecko B");
 	caption_device_names[4] = _("USB 2");
-	caption_sort_by = _("Sort applications by:");
+	caption_sort_by = _("Sort by:");
 	caption_sort_name = _("Name");
 	caption_sort_date = _("Date");
 	caption_sort_custom = _("Custom");
-	// The transfer line's percentage or circle; beside its two tiny buttons.
-	caption_progress = _("Progress:");
 	caption_edges = _("Grid edges:");
 	caption_edge_wrap = _("Wrap rows");
 	caption_edge_page = _("Turn page");
-	caption_progress_percent = _("Percent");
-	caption_progress_circle = _("Circle");
 	caption_badges = _("App badges:");
 	caption_badge_off = _("Off");
 	caption_badge_on = _("On");
@@ -543,27 +536,25 @@ s8 show_message_timed (const view *sub_view, dialog_message_type type,
 // the two SDGecko slots on the second, in the theme's tiny buttons. Widget
 // DLG_DEV_FIRST + n is the n-th button here; dlg_devices[n] is its device
 // (appentry.c's order, which settings.xml stores).
-#define DLG_DEV_FIRST 7
+#define DLG_DEV_FIRST 6
 // Below them, one row per setting as in the HOME overlay: its label on the
 // left, a small button for each value on the right, the value in use bright.
 // The sort buttons, DLG_SORT_FIRST + an app_sort.
 #define DLG_SORT_FIRST (DLG_DEV_FIRST + DEVICE_COUNT)
 #define DLG_SORTS 3
-// Transfer progress, DLG_PROG_FIRST + settings.progress_arc.
-#define DLG_PROG_FIRST (DLG_SORT_FIRST + DLG_SORTS)
-#define DLG_PROGS 2
 // At the grid's edge, DLG_EDGE_FIRST + settings.edge_paging.
-#define DLG_EDGE_FIRST (DLG_PROG_FIRST + DLG_PROGS)
+#define DLG_EDGE_FIRST (DLG_SORT_FIRST + DLG_SORTS)
 #define DLG_EDGES 2
 // App badges, DLG_BADGE_FIRST + settings.new_badges.
 #define DLG_BADGE_FIRST (DLG_EDGE_FIRST + DLG_EDGES)
 #define DLG_BADGES 2
-#define DLG_SETTING_ROWS 4
+#define DLG_SETTING_ROWS 3
 #define DLG_OK (DLG_BADGE_FIRST + DLG_BADGES)
-// The row buttons are tiny buttons drawn at this size, this far apart: four
-// rows fit between the device buttons and Ok.
-#define DLG_SMALL_SCALE 0.6f
+// The row buttons are drawn at this size, this far apart across and down:
+// three rows fit between the device buttons and Ok.
+#define DLG_SMALL_SCALE 0.75f
 #define DLG_SMALL_GAP 6
+#define DLG_ROW_GAP 8
 #define DLG_BACK (DLG_OK + 1)
 #define DLG_WIDGETS (DLG_BACK + 1)
 
@@ -574,7 +565,6 @@ static const int dlg_rows[][3] = {
 	{ DLG_DEV_FIRST, DLG_DEV_FIRST + 1, DLG_DEV_FIRST + 2 },
 	{ DLG_DEV_FIRST + 3, DLG_DEV_FIRST + 4, -1 },
 	{ DLG_SORT_FIRST, DLG_SORT_FIRST + 1, DLG_SORT_FIRST + 2 },
-	{ DLG_PROG_FIRST, DLG_PROG_FIRST + 1, -1 },
 	{ DLG_EDGE_FIRST, DLG_EDGE_FIRST + 1, -1 },
 	{ DLG_BADGE_FIRST, DLG_BADGE_FIRST + 1, -1 },
 	{ DLG_OK, DLG_BACK, -1 },
@@ -642,17 +632,13 @@ static void dlg_sort_captions(view *v, app_sort sort) {
 // What Options shows, for HBCS: a test on the bench Wii checks the focus
 // before it presses A (`hbc.py buttons`).
 static volatile bool options_open;
-static volatile int options_focus = -1, options_arc, options_paging, options_badges;
+static volatile int options_focus = -1, options_paging, options_badges;
 
 static const char *dlg_focus_name(int focus) {
 	if (focus >= DLG_DEV_FIRST && focus < DLG_DEV_FIRST + DEVICE_COUNT)
 		return "device";
 	if (focus >= DLG_SORT_FIRST && focus < DLG_SORT_FIRST + DLG_SORTS)
 		return "sort";
-	if (focus == DLG_PROG_FIRST)
-		return "percent";
-	if (focus == DLG_PROG_FIRST + 1)
-		return "circle";
 	if (focus == DLG_EDGE_FIRST)
 		return "wrap";
 	if (focus == DLG_EDGE_FIRST + 1)
@@ -671,24 +657,14 @@ static const char *dlg_focus_name(int focus) {
 int dialogs_options_json(char *buf, int size) {
 	bool open = options_open;
 
-	return snprintf(buf, size, ",\"options\":{\"open\":%s,\"focus\":\"%s\",\"choice\":\"%s\","
-					"\"edge_choice\":\"%s\",\"badge_choice\":\"%s\",\"progress\":\"%s\","
+	return snprintf(buf, size, ",\"options\":{\"open\":%s,\"focus\":\"%s\","
+					"\"edge_choice\":\"%s\",\"badge_choice\":\"%s\","
 					"\"edges\":\"%s\",\"badges\":\"%s\"}",
 					open ? "true" : "false", dlg_focus_name(open ? options_focus : -1),
-					open ? (options_arc ? "circle" : "percent") : "none",
 					open ? (options_paging ? "page" : "wrap") : "none",
 					open ? (options_badges ? "on" : "off") : "none",
-					settings.progress_arc ? "circle" : "percent",
 					settings.edge_paging ? "page" : "wrap",
 					settings.new_badges ? "on" : "off");
-}
-
-static void dlg_progress_captions(view *v, int arc) {
-	static const char **captions[DLG_PROGS] = {
-		&caption_progress_percent, &caption_progress_circle
-	};
-
-	dlg_choice_captions(v, DLG_PROG_FIRST, DLG_PROGS, arc, captions);
 }
 
 static void dlg_edge_captions(view *v, int paging) {
@@ -719,14 +695,14 @@ dialog_options_result show_options_dialog(const view *sub_view) {
 	// The setting rows: buttons right-aligned to the device rows' edge, each
 	// label in what is left of its row.
 	u16 stw = tw * DLG_SMALL_SCALE, sth = th * DLG_SMALL_SCALE;
-	u16 step = sth + DLG_SMALL_GAP, sort_y = row2 + th + 8, right = dw - gap;
-	u16 label_w = right - 3 * stw - 2 * DLG_SMALL_GAP - 32 - 8;
+	u16 step = sth + DLG_ROW_GAP, sort_y = row2 + th + 8, right = dw - gap;
+	u16 label_w = right - 3 * stw - 2 * DLG_SMALL_GAP - 32 - 4;
 	static const int row_first[DLG_SETTING_ROWS] = {
-		DLG_SORT_FIRST, DLG_PROG_FIRST, DLG_EDGE_FIRST, DLG_BADGE_FIRST
+		DLG_SORT_FIRST, DLG_EDGE_FIRST, DLG_BADGE_FIRST
 	};
-	static const int row_count[DLG_SETTING_ROWS] = { DLG_SORTS, DLG_PROGS, DLG_EDGES, DLG_BADGES };
+	static const int row_count[DLG_SETTING_ROWS] = { DLG_SORTS, DLG_EDGES, DLG_BADGES };
 	const char *row_label[DLG_SETTING_ROWS] = {
-		caption_sort_by, caption_progress, caption_edges, caption_badges
+		caption_sort_by, caption_edges, caption_badges
 	};
 	int r;
 
@@ -777,7 +753,6 @@ dialog_options_result show_options_dialog(const view *sub_view) {
 	ret.confirmed = false;
 	ret.device = device;
 	ret.sort = sort;
-	ret.progress_arc = settings.progress_arc;
 	ret.edge_paging = settings.edge_paging;
 	ret.new_badges = settings.new_badges;
 
@@ -789,7 +764,6 @@ dialog_options_result show_options_dialog(const view *sub_view) {
 	}
 
 	dlg_sort_captions(v, ret.sort);
-	dlg_progress_captions(v, ret.progress_arc);
 	dlg_edge_captions(v, ret.edge_paging);
 	dlg_badge_captions(v, ret.new_badges);
 
@@ -848,10 +822,6 @@ dialog_options_result show_options_dialog(const view *sub_view) {
 					(v->focus < DLG_SORT_FIRST + DLG_SORTS)) {
 				ret.sort = (app_sort) (v->focus - DLG_SORT_FIRST);
 				dlg_sort_captions(v, ret.sort);
-			} else if ((v->focus >= DLG_PROG_FIRST) &&
-					(v->focus < DLG_PROG_FIRST + DLG_PROGS)) {
-				ret.progress_arc = v->focus - DLG_PROG_FIRST;
-				dlg_progress_captions(v, ret.progress_arc);
 			} else if ((v->focus >= DLG_EDGE_FIRST) &&
 					(v->focus < DLG_EDGE_FIRST + DLG_EDGES)) {
 				ret.edge_paging = v->focus - DLG_EDGE_FIRST;
@@ -869,7 +839,6 @@ dialog_options_result show_options_dialog(const view *sub_view) {
 			app_entry_poll_status(false);
 
 		options_focus = v->focus;
-		options_arc = ret.progress_arc;
 		options_paging = ret.edge_paging;
 		options_badges = ret.new_badges;
 		options_open = true;

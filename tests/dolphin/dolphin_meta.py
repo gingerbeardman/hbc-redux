@@ -297,7 +297,7 @@ def main():
             pad.done()
             opened = hbc.status(wii)["options"]
             check(opened["open"] and opened["focus"] == "back", f"Options opened on Back ({opened})")
-            # Up from Back climbs the rows (badges, edges, progress, sort); the
+            # Up from Back climbs the rows (badges, edges, sort); the
             # focus is read back so a new row cannot leave this script stale.
             for _ in range(8):
                 if hbc.status(wii)["options"]["focus"] == "sort":

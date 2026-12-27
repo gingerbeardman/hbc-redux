@@ -414,7 +414,6 @@ bool settings_load(void) {
 	settings.device = -1;
 	settings.sort_order = 0;
 	settings.browse_mode = 0;
-	settings.progress_arc = 0;
 	settings.edge_paging = 0;
 	settings.new_badges = 0;
 	settings.sideways_remotes = 0;
@@ -474,7 +473,6 @@ bool settings_load(void) {
 	settings.device = _get_elem_int(node, "device", -1);
 	settings.sort_order = _get_elem_int(node, "sort_order", 0);
 	settings.browse_mode = _get_elem_int(node, "browse_mode", 0);
-	settings.progress_arc = _get_elem_int(node, "progress_arc", 0) == 1;
 	settings.edge_paging = _get_elem_int(node, "edge_paging", 0) == 1;
 	settings.new_badges = _get_elem_int(node, "new_badges", 0) == 1;
 	settings.sideways_remotes = _get_elem_int(node, "sideways_remotes", 0) == 1;
@@ -540,8 +538,6 @@ bool settings_save(void) {
 	node = mxmlNewElement(data, "browse_mode");
 	mxmlNewInteger(node, settings.browse_mode);
 
-	node = mxmlNewElement(data, "progress_arc");
-	mxmlNewInteger(node, settings.progress_arc);
 	node = mxmlNewElement(data, "edge_paging");
 	mxmlNewInteger(node, settings.edge_paging);
 	node = mxmlNewElement(data, "new_badges");

@@ -39,8 +39,6 @@ typedef struct {
 	int device;
 	int sort_order;
 	int browse_mode;
-	// Options: Transfer progress. 0 is the percentage, 1 a circle.
-	int progress_arc;
 	// Options: at the grid's edge. 0 wraps to the next row, 1 turns the page.
 	int edge_paging;
 	int new_badges;

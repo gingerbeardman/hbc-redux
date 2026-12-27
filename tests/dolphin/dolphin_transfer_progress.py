@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
-"""HBC's transfer line in Dolphin, with Options > Progress set to Circle: the
-retail WAD in a throwaway NAND and an emulated SD card.
+"""HBC's transfer line and its progress circle in Dolphin: the retail WAD in a
+throwaway NAND and an emulated SD card.
 
-  1. Options (1) shows the Progress row; the pad goes up to it, picks
-     Circle (up from Back through Grid edges, the buttons nearest Back), then
-     down to Back and left to Ok.
+  1. Options (1) has no Progress row: up from Back is App badges, Grid
+     edges, then the sort row (a picture of the page).
   2. An upload of a hundred megabytes into sd:/apps/ridgerac/ is on screen
      as "Receiving ridgerac/data.bin" beside a progress circle (pictures
      during it), and the line is gone when it ends.
-  3. The choice outlives HBC: an app runs and exits (settings.xml is saved
-     as HBC starts it), and settings.xml in the NAND says progress_arc 1.
 
 Pictures go to OUTDIR (default: a temporary folder). Needs the retail WAD
-(make -C channel) and tests/apps/agent_app/agent_app.dol.
+(make -C channel).
 
 usage: tests/dolphin/dolphin_transfer_progress.py [OUTDIR]
 """
@@ -28,7 +25,6 @@ import time
 root = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / "tests" / "lib"))
 import testenv  # noqa: E402,F401  tools/ and every test layer on sys.path
-import agent_checks  # noqa: E402
 from waits import wait_until  # noqa: E402
 import dolphin_smoke  # noqa: E402
 import hbc  # noqa: E402
@@ -60,19 +56,21 @@ def main():
         print(f"HBC {hbc.hbc_wait(wii, 90)} on {wii}", flush=True)
         time.sleep(3)
 
-        # 1. Options: up from Back past App badges and Grid edges to the
-        # Progress row (Circle, nearest Back), A, down to Back, left to Ok, A.
+        # 1. Options: up from Back, a row at a time, then B.
         pad.send("stick 0 -1; wait 1")   # the pointer off the screen
         pad.done()
         hbc.send_buttons(wii, "1")
         wait_until(lambda: hbc.status(wii)["options"]["open"], 10)
-        shot(wii, out, "options-percent")
-        pad.send("press PadN; wait 2; press PadN; wait 2; press PadN; wait 2; press Cross; wait 2")
+        shot(wii, out, "options")
+        rows = []
+        for _ in range(3):
+            pad.send("press PadN; wait 2")
+            pad.done()
+            rows.append(hbc.status(wii)["options"]["focus"])
+        check(rows == ["badges_on", "page", "sort"], f"up from Back: badges, edges, sort ({rows})")
+        pad.send("press Circle; wait 2")   # B
         pad.done()
-        shot(wii, out, "options-circle")
-        pad.send("press PadS; wait 2; press PadS; wait 2; press PadS; wait 2; press PadW; wait 2; "
-                 "press Cross; wait 3")
-        pad.done()
+        check(not hbc.status(wii)["options"]["open"], "B closes Options")
         shot(wii, out, "menu")
 
         # 2. An upload, on screen while it runs.
@@ -100,18 +98,6 @@ def main():
         for i in range(6 if frames else 0):
             shutil.copy(frames[len(frames) * (i + 1) // 8], out / f"upload-{i}.png")
         shot(wii, out, "after-upload")
-
-        # 3. Through an app's launch and back: the choice is in settings.xml.
-        before = hbc.lastlog(wii)
-        hbc.send(wii, str(root / "tests/apps/agent_app/agent_app.dol"), [], "progress")
-        # exit_app does nothing while HBC still answers: wait for the app itself
-        agent_checks.wait_agent(wii, 120)
-        hbc.exit_app(wii, 240)
-        hbc.hbc_wait(wii, 240)
-        check(hbc.lastlog(wii) != before, "an app ran in between")
-        found = list((dolphin.profile / "Wii").rglob("settings.xml"))
-        text = found[0].read_text() if found else ""
-        check("<progress_arc>1</progress_arc>" in text, f"settings.xml keeps the circle ({text.strip()[:120]})")
     except (OSError, hbc.HBCError, KeyError) as exc:
         check(False, f"error: {exc}")
     finally:

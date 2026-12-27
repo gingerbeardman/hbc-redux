@@ -23,7 +23,6 @@ typedef struct {
 	bool confirmed;
 	int device;
 	app_sort sort;
-	int progress_arc;   // settings.progress_arc
 	int edge_paging;    // settings.edge_paging
 	int new_badges;     // settings.new_badges
 } dialog_options_result;
@@ -54,7 +53,7 @@ s8 show_message_timed (const view *sub_view, dialog_message_type type,
 						u8 focus, u32 timeout_s);
 dialog_options_result show_options_dialog(const view *sub_view);
 // For HBCS: ,"options":{...}: whether Options is open, its focused button and
-// progress choice, and the progress setting in use.
+// choices, and the settings in use.
 int dialogs_options_json(char *buf, int size);
 
 #endif

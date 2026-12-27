@@ -72,7 +72,7 @@ test's own docstring: edit the docstring, then run the script.
 | [`test_workstation_paths.py`](host/test_workstation_paths.py) | No paths of one workstation: no tracked text file names a project, tool or home folder of one PC (C:/projects/..., /c/tools/..., /mnt/c/..., a C:/Python3xx), so the project works on anyone's workstation. |
 | [`usbguard_host/`](host/usbguard_host/) | sdk/usbguard on a PC (tests/host/test_usbguard.py drives it): fake EHCI registers, fake calls that block, fail or return late, and scripted pulls, replugs and frees from on_wait. |
 | [`way_out_host/`](host/way_out_host/) | sdk/hbc_agent/way_out.c on a PC, against a model of the Wii's IPC registers and of IOS answering, or not: each scenario checks which way out the agent takes and what it notes. |
-| [`wiipax_section_bounds.c`](host/wiipax_section_bounds.c) | define main wiipax_tool_main include "../wiipax/client/main.c" undef main |
+| [`wiipax_section_bounds.c`](host/wiipax_section_bounds.c) | define main wiipax_tool_main include "../../wiipax/client/main.c" undef main |
 | [`wiispk_host/`](host/wiispk_host/) | Host test for sdk/wiispk: loads a WAV, checks the resampler's low-pass, and measures the ADPCM encoder against two models of the speaker's decoder. |
 
 ## dolphin/: Dolphin, in a throwaway profile
@@ -98,7 +98,7 @@ test's own docstring: edit the docstring, then run the script.
 | [`dolphin_replug.py`](dolphin/dolphin_replug.py) | Unplug and replug the emulated SD card while HBC runs, in Dolphin. |
 | [`dolphin_slotled.py`](dolphin/dolphin_slotled.py) | tests/apps/slotled_app's `check` in Dolphin: sdk/slotled's timer, its GPIO writes and its SYSCONF read run without a fault, and the report says what a Wii's would (tests/wii/wii_slotled.py checks it the same way). |
 | [`dolphin_smoke.py`](dolphin/dolphin_smoke.py) | Boot the channel DOL in an isolated Dolphin profile and check it over TCP. |
-| [`dolphin_transfer_progress.py`](dolphin/dolphin_transfer_progress.py) | HBC's transfer line in Dolphin, with Options > Progress set to Circle: the retail WAD in a throwaway NAND and an emulated SD card. |
+| [`dolphin_transfer_progress.py`](dolphin/dolphin_transfer_progress.py) | HBC's transfer line and its progress circle in Dolphin: the retail WAD in a throwaway NAND and an emulated SD card. |
 | [`dolphin_usbguard.py`](dolphin/dolphin_usbguard.py) | tests/apps/usbguard_app's `check` in Dolphin: with a healthy USB (Dolphin has no drive and nothing stuck), every sdk/usbguard wrapper answers as the plain call would. |
 | [`dolphin_way_out.py`](dolphin/dolphin_way_out.py) | The agent's way out (sdk/hbc_agent/way_out.c) in Dolphin, from the retail WAD installed in a throwaway profile, with tests/apps/agent_app's wayout mode: hbc_agent_fatal_now() with the agent's test bits, then the way HBC reports and the kept log's steps. |
 | [`dolphin_wpad_queue.py`](dolphin/dolphin_wpad_queue.py) | Check that every Wii Remote slot has a command queue, in Dolphin. |
@@ -143,7 +143,7 @@ Through the bench queue (see [CONTRIBUTING.md](../CONTRIBUTING.md#testing)). Tes
 | [`wii_receive_caption.py`](wii/wii_receive_caption.py) | The Wiiload receive dialog's heading (PR 8), on a Wii, as a queue job: this tree's HBC (channel DOL, through the installed HBC) is sent the agent app as hbctest-recv/boot.dol, padded with 8 MiB so the dialog stays up. |
 | [`wii_replug.py`](wii/wii_replug.py) | ATTENDED test on the dev Wii: pull and replug the SD card and the USB drive while HBC runs. |
 | [`wii_slotled.py`](wii/wii_slotled.py) | The slot light library (sdk/slotled) on the bench Wii, as queue jobs. |
-| [`wii_transfer_progress.py`](wii/wii_transfer_progress.py) | HBC's transfer line and Options > Progress on a Wii, as a queue job: this tree's HBC (channel DOL, through the installed HBC). |
+| [`wii_transfer_progress.py`](wii/wii_transfer_progress.py) | HBC's transfer line and its progress circle on a Wii, as a queue job: this tree's HBC (channel DOL, through the installed HBC) takes 24 MB into sd:/apps/hbctest-progress/, and the line reads "Receiving hbctest-progress/data.bin" beside the circle. |
 | [`wii_upload_popups.py`](wii/wii_upload_popups.py) | Check that popups an upload raises close themselves and report back. |
 | [`wii_usb2.py`](wii/wii_usb2.py) | Both USB drives through HBC (usbmsd.c): "usb" and "usb2". |
 | [`wii_usbguard.py`](wii/wii_usbguard.py) | sdk/usbguard on a Wii with a really stuck USB drive. |

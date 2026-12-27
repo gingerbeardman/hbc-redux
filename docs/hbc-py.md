@@ -59,19 +59,17 @@ second USB drive), `carda`, or `cardb`; paths containing `..`, `//`, or backslas
 remove disappears. The menu reloads once the writes stop (a second of
 quiet), on the page it shows, so a whole folder's upload is one quiet reload.
 While a file moves, HBC shows it at the bottom right of the screen
-("Receiving ridgerac/boot.dol 42%", "Sending save.dat"). Files under a
-device's `apps/` directory show the app folder and any subfolders; other
-files show their parent folder and name (a file at a device's root, its name). Options (1) > Progress: **Circle** replaces the
-percentage with a progress circle in the text colour on a faded track (the
-choice is kept in `settings.xml`). The circle fills clockwise from the top,
-and turns while the transfer's size is unknown. A name too long for the
-line scrolls round, bounces from end to end, or ends in "..." (each HBC
-start picks one at random; `hbc.py transfer-style bounce` forces one for
+("Receiving ridgerac/boot.dol", "Sending save.dat") beside a progress circle
+in the text colour on a faded track. Files under a device's `apps/` directory
+show the app folder and any subfolders; other files show their parent folder
+and name (a file at a device's root, its name). The circle fills clockwise
+from the top, and turns while the transfer's size is unknown. A name too long
+for the line scrolls round, bounces from end to end, or ends in "..." (each
+HBC start picks one at random; `hbc.py transfer-style bounce` forces one for
 testing). A moving name rests a second at its start, and a bouncing one at
-each end; "Receiving" and the percentage (or circle) stay put. A delete
-shows "Deleting" with the name sent (a folder or pattern, not each entry
-inside it); the circle turns while HBC counts the entries, then fills as
-they go.
+each end; "Receiving" and the circle stay put. A delete shows "Deleting" with
+the name sent (a folder or pattern, not each entry inside it); the circle
+turns while HBC counts the entries, then fills as they go.
 
 When receiving a Wiiload upload from `hbc.py`, the popup heading shows the
 file name, including its app folder for `boot.dol` or `boot.elf`. The sender's

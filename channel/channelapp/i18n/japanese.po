@@ -96,8 +96,8 @@ msgid "SDGecko Slot B"
 msgstr "SDGeckoのスロットB"
 
 #: source/dialogs.c:72
-msgid "Sort applications by:"
-msgstr "アプリケーションの並べ替え順序 "
+msgid "Sort by:"
+msgstr "並べ替え順:"
 
 #: source/dialogs.c:73
 msgid "Name"
@@ -110,18 +110,6 @@ msgstr "日付"
 #: source/dialogs.c:79
 msgid "Custom"
 msgstr "カスタム"
-
-#: source/dialogs.c:82
-msgid "Progress:"
-msgstr "進行状況:"
-
-#: source/dialogs.c:82
-msgid "Percent"
-msgstr "パーセント"
-
-#: source/dialogs.c:82
-msgid "Circle"
-msgstr "円"
 
 msgid "Grid edges:"
 msgstr "グリッドの端:"

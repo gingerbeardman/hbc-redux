@@ -4,11 +4,12 @@
 #include <math.h>
 #include <stdint.h>
 
-// The transfer line's progress circle (Options: Transfer progress), drawn
+// The transfer line's progress circle, drawn
 // into a texture of its own: a tintable arc on a faint track, filling
 // clockwise from twelve o'clock. A texture of RGBA pixels keeps it round in
 // 4:3 and 16:9, which a font's mask, stretched sideways, would not.
 #define TRANSFER_ARC_SIZE 24
+#define TRANSFER_ARC_INSET 2     // empty pixels around the ring in it
 #define TRANSFER_ARC_TURN 256   // a whole turn, in steps
 #define TRANSFER_ARC_SAMPLES 4  // per pixel, to soften the circle on a television
 #define TRANSFER_ARC_OUT 0xffff // a sample off the ring

@@ -5,6 +5,7 @@ results for each version are in [docs/history/](docs/history/).
 
 ## 26.12 ([details](docs/history/26.12.md))
 
+- **26.12.1** (2026-12-27): transfers always show the progress circle, evenly spaced between the name and the USB Gecko and network icons; Options loses its Progress row, and its setting buttons are larger; the host tests run on Linux and Windows again
 - **26.12.0** (2026-12-27): HBC Redux, a fork of HBC Reborn with its own versions (year, month, count); the channel itself is 1.16.16
 
 ## 1.16 ([details](docs/history/1.16.md))

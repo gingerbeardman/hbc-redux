@@ -210,8 +210,12 @@ bool view_force_transfer_style(const char *style) {
 	return false;
 }
 
-#define LINE_W 360
-#define LINE_ARC_W (TRANSFER_ARC_SIZE + 16)   // the progress circle and the gap before it
+// Along the bottom right: the name, the progress circle, then the USB Gecko
+// and network icons (browser.c), with LINE_GAP clear pixels between what
+// shows of each. The icons and the circle have empty edges in their boxes.
+#define LINE_GAP 7      // as the two icons' artwork leaves between them
+#define GECKO_INSET 3   // empty columns left of the Gecko icon
+#define LINE_LEFT 464   // where the longest name starts, from the right edge
 #define NAME_STEP_MS 133   // per character the name moves
 #define NAME_HOLD_MS 1000  // at the start of each name, and at a bounce's ends
 
@@ -260,45 +264,41 @@ static void name_window(char *out, int size, const char *name, int span, int roo
 }
 
 // What hbc.py is moving, at the bottom right of every screen, so a transfer
-// in the background shows: "Receiving ridgerac/boot.dol 42%". With Options:
-// Transfer progress on the circle, a progress circle takes the percentage's
-// place at the right end of the line.
+// in the background shows: "Receiving ridgerac/boot.dol", with a progress
+// circle at its right.
 static void transfer_line(void) {
-	static gfx_queue_entry glyphs[64], pct_glyphs[8], arc_entry;
+	static gfx_queue_entry glyphs[64], arc_entry;
 	static gfx_entity arc;
 	static u8 arc_pixels[TRANSFER_ARC_SIZE * TRANSFER_ARC_SIZE * 4] ATTRIBUTE_ALIGN(32);
 	static char shown[144], fitted[DEVFILE_PATH_MAX + 3];
-	static int count, pct_count, room, span;
+	static int count, room, span;
 	static int arc_filled = -1, arc_start = -1;   // what arc_pixels shows
 	static u64 since;   // when this name first showed
-	char line[128] = "", part[64], pct[8] = "", key[144];
-	char identity[DEVFILE_PATH_MAX + 3];   // the direction, style and name room is for
-	bool circle = settings.progress_arc;
-	bool split = false;   // a long name: the percentage drawn on its own
-	// What the line leaves room for at its right end, and how wide it is.
-	const char *tail = circle ? "" : "  100%";
-	int width = circle ? LINE_W - LINE_ARC_W : LINE_W;
+	char line[128] = "", part[64], key[144];
+	char identity[DEVFILE_PATH_MAX + 3];   // the direction and name room is for
+	bool moving = false;   // a long name, in a window of the line
 	const char *name, *verb;
 	u32 done, total;
 	char dir = devfile_progress(&name, &done, &total);
-	// Left of the USB Gecko and network icons (browser.c), on their line.
-	u16 x = view_width - 40 - theme_gfx[THEME_GECKO_ACTIVE]->w -
-			theme_gfx[THEME_LAN_ACTIVE]->w - LINE_W;
+	// From the icons leftwards: the circle's box, then the end of the text.
+	u16 icons = view_width - 32 - theme_gfx[THEME_GECKO_ACTIVE]->w -
+				theme_gfx[THEME_LAN_ACTIVE]->w;
+	u16 arc_x = icons + GECKO_INSET - LINE_GAP - (TRANSFER_ARC_SIZE - TRANSFER_ARC_INSET);
+	u16 x = view_width - LINE_LEFT;
+	int width = arc_x + TRANSFER_ARC_INSET - LINE_GAP - x;
 	u16 y = 412 + theme_gfx[THEME_LAN_ACTIVE]->h / 2;
 
 	if (name_style < 0)
 		name_style = (u32) gettime() % 3;   // this start's pick
 	if (dir) {
 		verb = dir == 'p' ? _("Receiving") : dir == 'd' ? _("Deleting") : _("Sending");
-		if (total && !circle)
-			snprintf(pct, sizeof(pct), "  %u%%", (unsigned) ((u64) done * 100 / total));
-		// How much of a new name fits beside the verb and "  100%".
-		snprintf(identity, sizeof(identity), "%c%c%s", dir, circle ? 'c' : 'p', name);
+		// How much of a new name fits beside the verb.
+		snprintf(identity, sizeof(identity), "%c%s", dir, name);
 		if (strcmp(identity, fitted)) {
 			strcpy(fitted, identity);
 			since = gettime();   // each new name starts still
 			for (room = strlen(name); room > 1; --room) {
-				snprintf(line, sizeof(line), "%s %.*s%s", verb, room, name, tail);
+				snprintf(line, sizeof(line), "%s %.*s", verb, room, name);
 				if (line_fits(line, width))
 					break;
 			}
@@ -306,32 +306,31 @@ static void transfer_line(void) {
 			for (span = 0; span < (int) strlen(name) - 1; ++span) {
 				if ((name[span] & 0xc0) == 0x80)
 					continue;   // inside a UTF-8 character
-				snprintf(line, sizeof(line), "%s %s%s", verb, name + span, tail);
+				snprintf(line, sizeof(line), "%s %s", verb, name + span);
 				if (line_fits(line, width))
 					break;
 			}
 		}
 		if (room >= (int) strlen(name)) {
-			snprintf(line, sizeof(line), "%s %s%s", verb, name, pct);
+			snprintf(line, sizeof(line), "%s %s", verb, name);
 		} else {
-			// The word stays at the left edge and the percentage (or circle)
-			// at the right; the name moves between them. Letters differ in
-			// width: a window further along the name may not fit where its
-			// start did, so narrow it until it does beside "  100%".
+			// The word stays at the left edge and the circle at the right;
+			// the name moves between them. Letters differ in width: a
+			// window further along the name may not fit where its start
+			// did, so narrow it until it does.
 			int r = room;
 
-			split = true;
+			moving = true;
 			do {
 				name_window(part, sizeof(part), name, span, r,
 							ticks_to_millisecs(diff_ticks(since, gettime())));
-				snprintf(line, sizeof(line), "%s %s%s", verb, part, tail);
+				snprintf(line, sizeof(line), "%s %s", verb, part);
 			} while (!line_fits(line, width) && --r > 1);
-			snprintf(line, sizeof(line), "%s %s", verb, part);
 		}
 	} else {
 		fitted[0] = 0;
 	}
-	snprintf(key, sizeof(key), "%d%d%s|%s", circle, split, line, pct);
+	snprintf(key, sizeof(key), "%d%s", moving, line);
 	if (strcmp(key, shown)) {
 		strcpy(shown, key);
 		count = line[0] ? font_get_char_count(FONT_LABEL, line, width) : 0;
@@ -339,19 +338,11 @@ static void transfer_line(void) {
 			count = 64;
 		if (count)
 			font_plot_string(glyphs, count, FONT_LABEL, line, x, y, 0, width,
-							 split ? FA_LEFT : FA_RIGHT, FA_EM_CENTERED);
-		pct_count = split && pct[0] ? font_get_char_count(FONT_LABEL, pct, LINE_W) : 0;
-		if (pct_count > 8)
-			pct_count = 8;
-		if (pct_count)
-			font_plot_string(pct_glyphs, pct_count, FONT_LABEL, pct, x, y, 0, LINE_W,
-							 FA_RIGHT, FA_EM_CENTERED);
+							 moving ? FA_LEFT : FA_RIGHT, FA_EM_CENTERED);
 	}
 	if (count)
 		gfx_frame_push(glyphs, count);
-	if (pct_count)
-		gfx_frame_push(pct_glyphs, pct_count);
-	if (circle && dir) {
+	if (dir) {
 		// A quarter turn, spinning, while the size is unknown.
 		unsigned filled = total ? transfer_arc_amount(done, total) : TRANSFER_ARC_TURN / 4;
 		unsigned start = total ? 0 :
@@ -365,8 +356,8 @@ static void transfer_line(void) {
 			arc_filled = filled;
 			arc_start = start;
 		}
-		gfx_qe_entity(&arc_entry, &arc, x + LINE_W - TRANSFER_ARC_SIZE,
-					  y - TRANSFER_ARC_SIZE / 2, 0, theme_fonts[FONT_LABEL].color);
+		gfx_qe_entity(&arc_entry, &arc, arc_x, y - TRANSFER_ARC_SIZE / 2, 0,
+					  theme_fonts[FONT_LABEL].color);
 		gfx_frame_push(&arc_entry, 1);
 	}
 }
