@@ -1,4 +1,8 @@
 #!/usr/bin/python3
+# Note (macOS): Run via this #!/usr/bin/python3 shebang (Apple Python). If you
+# see "[Errno 49] Can't assign requested address" when connecting to a Wii on the
+# LAN, macOS Local Network privacy is blocking the calling app/terminal — grant
+# it access in System Settings -> Privacy & Security -> Local Network.
 """Develop for the Wii from a PC, through the Homebrew Channel's network tools.
 
 Run `python3 tools/hbc.py` for an overview and `hbc.py help COMMAND` for the
