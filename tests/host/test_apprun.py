@@ -281,7 +281,9 @@ class AppRunTest(unittest.TestCase):
         self.assertEqual(got, px(self.boot("Foo")).decode())
         self.assertTrue(self.api.t_record(got.encode()))
         self.assertEqual(self.state("Foo"), UNCHANGED)
-        self.assertIsNotNone(self.match("foo/BOOT.DOL", data))
+        # FAT ignores case, as the disks of most Macs and Windows PCs do; Linux's do not.
+        if (self.boot("Foo").parents[1] / "foo/BOOT.DOL").exists():
+            self.assertIsNotNone(self.match("foo/BOOT.DOL", data))
         same_size = bytes(b ^ 1 for b in data[:1]) + data[1:]
         for caption, payload in (("Foo/boot.dol", same_size),  # same size, other bytes
                                  ("Foo/boot.dol", data + b"x"),

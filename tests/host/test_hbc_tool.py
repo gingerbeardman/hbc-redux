@@ -509,6 +509,7 @@ class HBCToolTest(unittest.TestCase):
         app = self.tmp / "app.dol"
         app.write_bytes(bytes(100))
         self.fake.agent = True
+        time.sleep(0.5)  # the fake may still be recording the test before's upload
         uploads = len(self.fake.uploads)
         with self.assertRaisesRegex(SystemExit, "Wii busy: otherapp is running.*--app otherapp"):
             self.cli("send", str(app))

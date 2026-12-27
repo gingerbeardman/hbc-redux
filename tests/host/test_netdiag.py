@@ -2,6 +2,7 @@
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -10,6 +11,7 @@ CC = shutil.which("cc")
 
 
 @unittest.skipUnless(CC, "no host C compiler")
+@unittest.skipIf(sys.platform == "win32", "Windows takes no folder named sd:")
 class NetdiagTest(unittest.TestCase):
     def test_offline_log(self):
         with tempfile.TemporaryDirectory() as directory:
