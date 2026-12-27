@@ -5,6 +5,7 @@ results for each version are in [docs/history/](docs/history/).
 
 ## 1.16 ([details](docs/history/1.16.md))
 
+- **1.16.15** (2026-12-27): a network start no longer hangs, with the symbol pulsing for hours, when IOS never answers the Wi-Fi link question: it is asked without waiting, so the 8 s deadline and the fresh-IOS relaunch hold
 - **1.16.14** (2026-12-11): HOME > HBC > Save Mii database, and `hbc.py mii-db [--get LOCAL]`: the Mii database (RFL_DB.dat) copied byte for byte to sd:/mii/RFL_DB.dat, read only, checked, with its CRC-32
 - **1.16.13** (2026-12-11): the self-check acts before one has passed: a listener that goes dark before its first check passes gets a fresh listener, then Restart network; a connection from the LAN proves the listener and stops a check that misses meanwhile from counting; at most 3 such actions in a row with no check passing
 - **1.16.12** (2026-12-11): the PC's pointer and buttons (HBCI: Porthole, `hbc.py input`) in HBC's menu, the HOME overlay and any agent app that calls `hbc_agent_input_poll()`; `run`, `send` and `exit` stop a running agent app only with `--app NAME` or `--force`, the agent (protocol 5) exits only for its own name, and a bare Wiiload upload no longer stops it
