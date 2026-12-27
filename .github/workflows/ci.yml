@@ -71,6 +71,8 @@ jobs:
 
       - name: Tests
         run: |
+          # The checkout belongs to another user than the container's: git refuses it.
+          git config --global --add safe.directory "$PWD"
           .venv/bin/python tests/host/release_version.py
           tests/host/stub_layout.sh
           tests/host/host_bounds.sh
