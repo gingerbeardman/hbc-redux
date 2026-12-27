@@ -1,17 +1,23 @@
-# The Homebrew Channel (reborn)
+# HBC Redux
 
-[![CI](https://github.com/Monsterray/hbc-reborn/actions/workflows/ci.yml/badge.svg)](https://github.com/Monsterray/hbc-reborn/actions/workflows/ci.yml)
+[![CI](https://github.com/gingerbeardman/hbc-redux/actions/workflows/ci.yml/badge.svg)](https://github.com/gingerbeardman/hbc-redux/actions/workflows/ci.yml)
 
-A maintained fork of [The Homebrew Channel](https://github.com/fail0verflow/hbc)
-for the Nintendo Wii. It builds with current devkitPro on Windows, Linux, and
-macOS, warning-free, and adds a **developer network**: from a PC on the same
-LAN you can query the Wii, move files to and from its SD card, launch apps,
-and stream their `printf` output back, with checksummed and compressed
-transfers.
+The Homebrew Channel for the Nintendo Wii, my way: app badges, Wii Remotes
+held sideways, transfers you can watch, the Mac or PC's pointer and buttons as
+a controller, and a network that recovers by itself. It keeps the **developer
+network**: from a PC on the same LAN you can query the Wii, move files to and
+from its SD card, launch apps, and stream their `printf` output back, with
+checksummed and compressed transfers. It builds warning-free with devkitPro on
+Windows, Linux, and macOS.
 
-Current release: **1.16.0**. Title ID `00010001-4F484243` (`OHBC`), so the
-channel installs next to the official Homebrew Channel (`LULZ`) instead of
-replacing it.
+HBC Redux is a fork of [HBC Reborn](https://github.com/Monsterray/hbc-reborn),
+Monty Perrotti's revival of
+[The Homebrew Channel](https://github.com/fail0verflow/hbc) by fail0verflow,
+and most of the code is theirs. It went its own way after Reborn's 1.16.1.
+
+Current release: **26.12.0**. Versions are year, month and a count within the
+month. Title ID `00010001-4F484243` (`OHBC`), the same as HBC Reborn's, so it
+installs over Reborn, and next to the official Homebrew Channel (`LULZ`).
 
 | Part | Where |
 | --- | --- |

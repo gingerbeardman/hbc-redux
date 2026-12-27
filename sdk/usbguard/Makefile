@@ -1,7 +1,7 @@
 # libusbguard.a: survive a stuck USB drive, for libogc programs (usbguard.h).
 #
 #   make -C sdk/usbguard
-#   app: -I<hbc-reborn>/sdk/usbguard ... -L<hbc-reborn>/sdk/usbguard -lusbguard -lfat -logc
+#   app: -I<hbc-redux>/sdk/usbguard ... -L<hbc-redux>/sdk/usbguard -lusbguard -lfat -logc
 #
 # Or copy usbguard.c and usbguard.h into your project; they need libogc and libfat (usbguard_mount).
 

@@ -3,12 +3,12 @@
 # with two transfer slots and a smaller worker stack.
 #
 #   make -C sdk/hbc_agent
-#   app: -I<hbc-reborn>/sdk/hbc_agent -I<hbc-reborn>/sdk/hbc_netlog ... -L<hbc-reborn>/sdk/hbc_agent -lhbcagent -lfat -lz -logc
+#   app: -I<hbc-redux>/sdk/hbc_agent -I<hbc-redux>/sdk/hbc_netlog ... -L<hbc-redux>/sdk/hbc_agent -lhbcagent -lfat -lz -logc
 #
 # For an app on libogc2 or libogc 1.x, name the libogc under $(DEVKITPRO):
 #   make -C sdk/hbc_agent OGC=libogc2        ->  sdk/hbc_agent/libogc2/libhbcagent.a
 #   make -C sdk/hbc_agent OGC=libogc-1.8.23  ->  sdk/hbc_agent/libogc-1.8.23/libhbcagent.a
-#   app: ... -L<hbc-reborn>/sdk/hbc_agent/libogc2 -lhbcagent ...
+#   app: ... -L<hbc-redux>/sdk/hbc_agent/libogc2 -lhbcagent ...
 
 ifeq ($(strip $(DEVKITPPC)),)
 $(error "Set DEVKITPPC in your environment.")

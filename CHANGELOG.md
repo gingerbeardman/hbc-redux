@@ -3,6 +3,10 @@
 One line per version, from the commit that set it. Findings, measurements and hardware
 results for each version are in [docs/history/](docs/history/).
 
+## 26.12 ([details](docs/history/26.12.md))
+
+- **26.12.0** (2026-12-27): HBC Redux, a fork of HBC Reborn with its own versions (year, month, count); the channel itself is 1.16.16
+
 ## 1.16 ([details](docs/history/1.16.md))
 
 - **1.16.16** (2026-12-27): no change to HBC itself: Blue and Grey themes in `themes/`, the vikick test app (does a change of video mode wake a capture card), and wadinstall stops the SD driver before its IOS reload

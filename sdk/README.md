@@ -1,6 +1,6 @@
 # SDKs for Wii homebrew
 
-*Small libraries for any libogc app, from the Homebrew Channel reborn.*
+*Small libraries for any libogc app, from HBC Redux.*
 
 Each SDK works in any libogc app, not only with HBC. Most are one or two files
 you copy into your project. Each folder has a README with a quick start, the
@@ -26,7 +26,7 @@ are in [docs/review.md](../docs/review.md)'s open items.
 Copy the SDK's files into your project, or point your compiler at its folder:
 
 ```make
-CFLAGS += -I<hbc-reborn>/sdk/mboard -I<hbc-reborn>/sdk/hbc_netlog
+CFLAGS += -I<hbc-redux>/sdk/mboard -I<hbc-redux>/sdk/hbc_netlog
 ```
 
 `hbc_agent`, `wiispk`, `slotled` and `usbguard` can also be built as a library with
@@ -34,7 +34,7 @@ CFLAGS += -I<hbc-reborn>/sdk/mboard -I<hbc-reborn>/sdk/hbc_netlog
 
 `hbc_agent.h` and `hbc_netlog.h` used to sit directly in `sdk/`. They moved into
 their folders in November 2026, and HBC 1.16.0 removed the old paths: use
-`-I<hbc-reborn>/sdk/hbc_agent` and `-I<hbc-reborn>/sdk/hbc_netlog`.
+`-I<hbc-redux>/sdk/hbc_agent` and `-I<hbc-redux>/sdk/hbc_netlog`.
 
 ## Licences
 

@@ -72,8 +72,8 @@ s32 rc = usbguard_call(my_init, (void *) 0, &o);
 
 Copy `usbguard.h` and `usbguard.c` into your project (the header has
 `extern "C"`), or build the library with `make -C sdk/usbguard` and link
-`-L<hbc-reborn>/sdk/usbguard -lusbguard -lfat -logc` with
-`-I<hbc-reborn>/sdk/usbguard`.
+`-L<hbc-redux>/sdk/usbguard -lusbguard -lfat -logc` with
+`-I<hbc-redux>/sdk/usbguard`.
 
 ## API
 

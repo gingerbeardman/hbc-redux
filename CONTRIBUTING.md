@@ -1,4 +1,4 @@
-# Contributing to HBC reborn
+# Contributing to HBC Redux
 
 How to build the channel, which test answers which question, and the rules
 every change follows. Agents: [AGENTS.md](AGENTS.md) and the

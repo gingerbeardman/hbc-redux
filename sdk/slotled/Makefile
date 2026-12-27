@@ -1,7 +1,7 @@
 # libslotled.a: the Wii's disc-slot light for libogc programs (slotled.h).
 #
 #   make -C sdk/slotled
-#   app: -I<hbc-reborn>/sdk/slotled ... -L<hbc-reborn>/sdk/slotled -lslotled -logc
+#   app: -I<hbc-redux>/sdk/slotled ... -L<hbc-redux>/sdk/slotled -lslotled -logc
 #
 # Or copy slotled.c and slotled.h into your project; they need only libogc.
 

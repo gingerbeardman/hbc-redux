@@ -1,6 +1,6 @@
 # Project review
 
-How hbc-reborn is reviewed, what is still open, and where each release's evidence is.
+How HBC Redux is reviewed, what is still open, and where each release's evidence is.
 
 - **Open items** are here: work noted for later, with what triggered it.
 - **Findings and hardware results** for each release are in [history/](history/), one file

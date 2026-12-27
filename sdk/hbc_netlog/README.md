@@ -53,7 +53,7 @@ python3 tools/hbc.py log                           # or: wait for apps started f
 
 ## Add it to your app
 
-Copy `hbc_netlog.h` into your project, or add `-I<hbc-reborn>/sdk/hbc_netlog`
+Copy `hbc_netlog.h` into your project, or add `-I<hbc-redux>/sdk/hbc_netlog`
 to your compiler flags. There is nothing to link.
 
 The PC must accept inbound TCP on the log port: 4405 by default, or choose one

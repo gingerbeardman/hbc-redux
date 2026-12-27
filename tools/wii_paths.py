@@ -101,7 +101,7 @@ def hbc_reborn():
     p = _env_path("HBC_REBORN") or PROJECT.parent / "hbc-reborn"
     if not (p / "tools" / "hbc.py").is_file():
         raise NotFound(f"no hbc-reborn checkout at {p}: clone it next to this project "
-                       "(git clone https://github.com/Monsterray/hbc-reborn.git) or set HBC_REBORN")
+                       "(git clone https://github.com/gingerbeardman/hbc-redux.git hbc-reborn) or set HBC_REBORN")
     return p
 
 

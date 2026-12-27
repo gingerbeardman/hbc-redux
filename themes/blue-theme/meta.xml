@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <app version="1">
   <name>Blue theme</name>
-  <coder>HBC Reborn</coder>
+  <coder>HBC Redux</coder>
   <version>1.0</version>
   <short_description>The Homebrew Channel's own blue look back.</short_description>
   <long_description>The Homebrew Channel's own blue look back. Launch it once: the theme is kept on this Wii, in its NAND, and stays when the SD card is out.</long_description>

@@ -1,7 +1,7 @@
 # libwiispk.a: Wii Remote speaker audio for libogc programs (wiispk.h).
 #
 #   make -C sdk/wiispk
-#   app: -I<hbc-reborn>/sdk/wiispk ... -L<hbc-reborn>/sdk/wiispk -lwiispk -lwiiuse -lbte -logc -lm
+#   app: -I<hbc-redux>/sdk/wiispk ... -L<hbc-redux>/sdk/wiispk -lwiispk -lwiiuse -lbte -logc -lm
 #
 # Or copy wiispk.c and wiispk.h into your project; they need only libogc.
 

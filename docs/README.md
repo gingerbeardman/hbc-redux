@@ -1,6 +1,6 @@
 # Documents
 
-Every document in hbc-reborn, by who it is for. Start with the
+Every document in HBC Redux, by who it is for. Start with the
 [README](../README.md); the SDKs each have their own README in
 [sdk/](../sdk/README.md).
 
