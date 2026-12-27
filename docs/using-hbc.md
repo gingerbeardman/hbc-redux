@@ -91,7 +91,7 @@ never the network's name or key.
 
 ## Your own app order
 
-Options > Sort applications by: **Custom** lists apps by the `<sort_id>`
+Options > Sort by: **Custom** lists apps by the `<sort_id>`
 number in their `meta.xml`, lowest first. Apps without one follow, by name,
 and apps with the same number go by name. Any whole number works, negative
 too:

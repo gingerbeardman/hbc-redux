@@ -15,9 +15,64 @@ Monty Perrotti's revival of
 [The Homebrew Channel](https://github.com/fail0verflow/hbc) by fail0verflow,
 and most of the code is theirs. It went its own way after Reborn's 1.16.1.
 
-Current release: **26.12.2**. Versions are year, month and a count within the
+Current release: **26.12.3**. Versions are year, month and a count within the
 month. Title ID `00010001-4F484243` (`OHBC`), the same as HBC Reborn's, so it
 installs over Reborn, and next to the official Homebrew Channel (`LULZ`).
+
+## What Redux adds
+
+Added since Reborn 1.16.1, where the fork began. [CHANGELOG.md](CHANGELOG.md)
+has every version, and [docs/using-hbc.md](docs/using-hbc.md) explains the
+features on screen.
+
+**On screen**
+
+- **Progress circle:** every transfer shows its name beside a circle that
+  fills as it goes, evenly spaced with the USB Gecko and network icons.
+- **App badges as dots:** red for an app you have never run, gold for one that
+  changed since you ran it (Options > App badges). Apps keep their history
+  from older HBC versions.
+- **Focus you can see:** the selected app's border takes the highlight's
+  colour, and it shakes when the D-pad reaches an edge.
+- **Themes:** Blue and Grey, in [`themes/`](themes), to tell one Wii from
+  another. A theme can set the badge and focus border colours.
+
+**A network that recovers by itself**
+
+- A start that fails or hangs restarts HBC with a fresh IOS, at most 3 times
+  in a row (6 for a Wi-Fi that does not join). Before, HBC could sit there
+  with the network symbol pulsing for hours.
+- While idle, HBC watches the link and its address, keeps the access point
+  aware of it, and checks once a minute that its own port still answers.
+- Back from an app that kept HBC's IOS (`<no_ios_reload/>`), HBC starts
+  without another IOS reload, which could leave the Wi-Fi down.
+- HOME > HBC > **Reload HBC** starts the channel again, and
+  `sd:/hbc-network.log` records what the network did.
+
+**From the Mac or PC**
+
+- **Pointer and buttons:** `hbc.py input`, or a live viewer, drives HBC's
+  menu, the HOME overlay and any app that calls `hbc_agent_input_poll()`.
+- **Named exits:** `run`, `send` and `exit` stop a running agent app only when
+  you name it (`--app NAME`) or use `--force`, so a shared Wii is safe.
+- **Save Mii database:** HOME > HBC > Save Mii database, or `hbc.py mii-db`,
+  copies the Wii's Miis to the SD card and checks the copy.
+- **macOS:** `hbc.py` runs itself under Apple's Python, which the Local
+  Network privacy setting lets reach the Wii.
+
+**For developers**
+
+- `hbc_agent_home_close()` closes the HOME overlay from an app's `on_frame`.
+- Test apps: [`wadinstall`](tests/apps/wadinstall) installs a WAD sent from
+  the PC, [`wiicompare`](tests/apps/wiicompare) compares two Wiis and saves
+  their Wi-Fi settings, [`wifireset`](tests/apps/wifireset) tests a Wi-Fi chip
+  reset, and [`vikick`](tests/apps/vikick) tests whether a change of video mode
+  wakes a capture card.
+
+Some of my earlier work is in Reborn too: the first app badges, `hbc.py find`,
+delete progress, folder names on transfers, and steadier sideways remotes.
+
+## What is where
 
 | Part | Where |
 | --- | --- |
@@ -73,8 +128,8 @@ fork (1.2.0 or later), either sent as a DOL like this or installed as the WAD.
 
 ## Using the channel
 
-Hold-to-repeat and page-turning in the app picker, **New** and **Updated**
-badges on apps, and your own app order: [docs/using-hbc.md](docs/using-hbc.md).
+Hold-to-repeat and page-turning in the app picker, badges on new and updated
+apps, how the network recovers, and your own app order: [docs/using-hbc.md](docs/using-hbc.md).
 
 ## SDKs for your app
 
@@ -118,7 +173,7 @@ make -C channel TITLE=LULZ PYTHON="$(pwd)/.venv/bin/python"
   The ticket's title key is re-encrypted for the new ID (`pywii-tools/retitle.py`).
   Apps that exit to the Homebrew Channel by title ID then come back to this
   one.
-- **Version:** its TMD version (`major << 11 | ...`, 0x0900 for 1.8.0) is higher
+- **Version:** its TMD version (`year << 11 | month << 5 | count`) is higher
   than the original's, so WAD managers treat it as an update.
 - **Settings:** HBC keeps `settings.xml` in the title's NAND data folder, as
   the original does, so this build should pick up the original's. That is not
