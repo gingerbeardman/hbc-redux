@@ -18,6 +18,7 @@
 
 #include <fat.h>
 #include <gccore.h>
+#include <sdcard/wiisd_io.h>
 
 extern void __exception_setreload(int t);
 
@@ -235,6 +236,11 @@ int main(int argc, char **argv) {
 		}
 		fclose(f);
 		fatUnmount("sd");
+		// fatUnmount leaves libogc's SD driver started, holding its
+		// /dev/sdio/slot0 handle: after the reload its startup would then
+		// return true at once and every read fail on the stale handle, so
+		// the card would not mount again.
+		__io_wiisd.shutdown();
 	}
 	ios = ios_arg && *ios_arg ? atoi(ios_arg) : 249;
 	r = IOS_ReloadIOS(ios);
