@@ -25,6 +25,7 @@
 
 #include "loader.h"
 #include "netinit.h"
+#include "netlink.h"
 #include "netrecovery.h"
 #include "netdiag.h"
 #include "selfcheck.h"
@@ -367,37 +368,6 @@ static bool relaunch_allowed (void) {
 	return settings.net_hang != NET_HANG_WAIT && title_get_id() == MY_TITLEID;
 }
 
-// NCD's link status (netwatch.h): /dev/net/ncd/manage ioctlv 7, the call
-// libogc's net_init makes first. Word 0 of the answer is NCD's result, word
-// 1 the link status. Opened and closed for each call, as libogc does; the
-// answer and the vector have whole cache lines of their own.
-static s32 ncd_link_status (s32 *ncd_result) {
-	static char path[] ATTRIBUTE_ALIGN(32) = "/dev/net/ncd/manage";
-	static struct {
-		u32 out[8];
-		ioctlv v[1];
-	} ATTRIBUTE_ALIGN(32) io;
-	s32 fd, res;
-
-	*ncd_result = 0;
-	fd = IOS_Open(path, 0);
-	if (fd < 0)
-		return fd;
-	memset(io.out, 0, sizeof(io.out));
-	io.v[0].data = io.out;
-	io.v[0].len = sizeof(io.out);
-	DCFlushRange(&io, sizeof(io));
-	res = IOS_Ioctlv(fd, 7, 0, 1, io.v);
-	DCInvalidateRange(io.out, sizeof(io.out));
-	IOS_Close(fd);
-	if (res < 0)
-		return res;
-	*ncd_result = (s32) io.out[0];
-	if (*ncd_result)
-		return *ncd_result < 0 ? *ncd_result : -*ncd_result;
-	return (s32) io.out[1];
-}
-
 // A start that ends -EMFILE (1.16.8) is not out of descriptors. libogc
 // (3.1.0, network_wii.c, net_init_chain states 6-8) passes the result word of
 // /dev/net/kd/request ioctl 6, NWC24 startup, through its socket-error table,
@@ -417,7 +387,7 @@ static void kd_startup_report (s32 *words0) {
 	s32 fd, res, ncd, link;
 
 	*words0 = 0;
-	link = ncd_link_status(&ncd);
+	link = netlink_status(&ncd);
 	fd = IOS_Open(path, 0);
 	if (fd < 0) {
 		netdiag_event("KD: open %d; NCD link %d (%s), result %d", (int) fd,
@@ -445,9 +415,7 @@ static void kd_startup_report (s32 *words0) {
 #define START_LINK_POLL_MS 250
 static s32 start_link = START_LINK_UNSEEN;
 
-static void start_link_poll (void) {
-	s32 ncd, link = ncd_link_status(&ncd);
-
+static void start_link_note (s32 link, s32 ncd) {
 	if (link == start_link)
 		return;
 	start_link = link;
@@ -455,10 +423,33 @@ static void start_link_poll (void) {
 		(int) ncd);
 }
 
+// Never waits for IOS (netlink.h): it runs inside netinit_wait, whose deadline
+// must hold, and on the menu's thread. Each call takes the last answer and
+// asks again.
+static void start_link_poll (void) {
+	s32 ncd, link;
+
+	if (netlink_take(&link, &ncd))
+		start_link_note(link, ncd);
+	netlink_ask();
+}
+
+// A start has failed, and what follows depends on the link: gives the question
+// in flight START_LINK_LAST_MS to be answered. Without a connection a start
+// fails in about 55 ms, maybe before the first answer.
+#define START_LINK_LAST_MS 500
+static void start_link_last (void) {
+	s32 ncd, link;
+
+	netlink_wait(START_LINK_LAST_MS);
+	if (netlink_take(&link, &ncd))
+		start_link_note(link, ncd);
+}
+
 // What IOS says about the network right now, for the log: NCD's link status
 // and result, and the IP stack's address (0 when there is no stack).
 static void net_ios_report (const char *when) {
-	s32 ncd, link = ncd_link_status(&ncd);
+	s32 ncd, link = netlink_status(&ncd);
 	struct in_addr ip = { net_get_status() == 0 ? net_gethostip() : 0 };
 
 	netdiag_event("%s: IOS link %d (%s, NCD %d), ip %s, net_get_status %d", when,
@@ -964,7 +955,7 @@ static void link_trace (s32 link) {
 // after the start. SETTLE_JOINING when it never held, SETTLE_STOPPED when
 // stopped or restarted meanwhile.
 static int net_settle (void) {
-	s32 ncd, link = ncd_link_status(&ncd);
+	s32 ncd, link = netlink_status(&ncd);
 	unsigned now = since_up_ms(), up_since;
 	bool held = !link_joining(link);
 
@@ -992,7 +983,7 @@ static int net_settle (void) {
 		if (tcp_stop || tcp_restart)
 			return SETTLE_STOPPED;
 		usleep(50 * 1000);
-		link = ncd_link_status(&ncd);
+		link = netlink_status(&ncd);
 		now = since_up_ms();
 		link_trace(link);
 		if (link_joining(link)) {
@@ -1029,7 +1020,7 @@ static s32 net_relisten (int *s, u32 *mask, const char *why, bool discovery) {
 	for (;;) {
 		if (tcp_stop || tcp_restart)
 			return -ECANCELED;
-		link = ncd_link_status(&ncd);
+		link = netlink_status(&ncd);
 		if (!link_joining(link) || ticks_to_millisecs(gettime() - start) >= RELISTEN_LINK_MS)
 			break;
 		usleep(100 * 1000);
@@ -1168,6 +1159,8 @@ static void * ld_tcp_func (void *arg) {
 						33u - retries, &tcp_stop, &tcp_restart));
 				netdiag_event("Attempt %u ended: %d after %llu ms", 33u - retries, (int) res,
 					(unsigned long long) ticks_to_millisecs(gettime() - attempt_start));
+				if (res < 0 && res != -ECANCELED)
+					start_link_last();
 				if (watch_recovery && res < 0)
 					net_ios_report("Watch recovery attempt failed");
 
@@ -1321,7 +1314,7 @@ static void * ld_tcp_func (void *arg) {
 			selfcheck_begin();
 			netinit_up();
 			{
-				s32 ncd, link = ncd_link_status(&ncd);
+				s32 ncd, link = netlink_status(&ncd);
 
 				if (ncd)
 					netdiag_event("NCD link status result %d", (int) ncd);
@@ -1426,12 +1419,12 @@ static void * ld_tcp_func (void *arg) {
 				s32 ncd;
 
 				trace_next_ms = since_up_ms() + LINK_TRACE_POLL_MS;
-				link_trace(ncd_link_status(&ncd));
+				link_trace(netlink_status(&ncd));
 			}
 			// While idle, ask IOS whether the network is still there
 			// (netwatch.h): a few calls every few seconds.
 			if (netwatch_due(gettime())) {
-				s32 ncd, link = ncd_link_status(&ncd);
+				s32 ncd, link = netlink_status(&ncd);
 				u32 ip = net_gethostip();
 
 				if (netwatch_sample(gettime(), link, ip, busy) == NETWATCH_LOST) {

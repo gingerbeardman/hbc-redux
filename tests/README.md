@@ -48,6 +48,7 @@ test's own docstring: edit the docstring, then run the script.
 | [`test_miifx.py`](host/test_miifx.py) | sdk/mii's effects (miifx.c) on the PC, through tests/host/miifx_host: |
 | [`test_netdiag.py`](host/test_netdiag.py) | Exercise offline network logging, queue overflow, and bounded SD log rotation. |
 | [`test_netinit.py`](host/test_netinit.py) | Run the actual network wait and fresh-IOS relaunch policy (netinit.c) on the PC. |
+| [`test_netlink.py`](host/test_netlink.py) | Run HBC's NCD link question (netlink.c) on the PC: an IOS that never answers cannot hold a network start past its deadline. |
 | [`test_netprobe.py`](host/test_netprobe.py) | Run the idle keep-alive and gateway probe scheduling (netprobe.c) on the PC. |
 | [`test_netrecovery.py`](host/test_netrecovery.py) | Exercise cleanup supervision independently of the wedged worker mutex. |
 | [`test_netwatch.py`](host/test_netwatch.py) | Run the idle network check's detection and persistence logic (netwatch.c) on the PC. |
