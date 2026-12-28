@@ -29,8 +29,9 @@ import zlib
 # macOS: run under Apple's /usr/bin/python3. Local Network privacy lets it
 # reach the Wii; another python3 on PATH (Homebrew, pyenv) is often refused,
 # and every call fails with "No route to host" as if the Wii were off.
-# HBC_PY_ANY_PYTHON=1 keeps the interpreter it was started with.
-if (sys.platform == "darwin" and not os.environ.get("HBC_PY_ANY_PYTHON")
+# HBC_PY_ANY_PYTHON=1 keeps the interpreter it was started with. Only when run,
+# never when imported: that would replace the program importing it.
+if (__name__ == "__main__" and sys.platform == "darwin" and not os.environ.get("HBC_PY_ANY_PYTHON")
         and not os.environ.get("_HBC_PY_REEXEC") and os.path.exists("/usr/bin/python3")
         and not sys.executable.startswith(("/usr/bin/", "/Library/Developer/CommandLineTools/",
                                            "/Applications/Xcode"))):
