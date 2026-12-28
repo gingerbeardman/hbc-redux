@@ -202,12 +202,12 @@ class FakeHBC:
             # protocol 5: only for this app's name (11 bytes) or with the force flag
             name = hdr[5:16].rstrip(b"\0").decode()
             if not hdr[4] & 1 and name != "otherapp"[:11]:
+                self.refused += 1  # before the reply: the test looks once it has it
                 self.reply(conn, -16)  # EBUSY: the app keeps running
-                self.refused += 1
                 return
-            self.reply(conn, 0)
             self.agent = False  # the app exits to HBC
             self.exits += 1
+            self.reply(conn, 0)
         elif magic == b"HBCK":
             n = struct.unpack(">H", hdr[4:6])[0]
             self.keys += self.recv(conn, n)
