@@ -1,3 +1,4 @@
+#include <sys/stat.h>
 #include <sys/errno.h>
 #include <malloc.h>
 #include <string.h>
@@ -2207,7 +2208,18 @@ void loader_load(loader_result *result, view *sub_view, app_entry *entry) {
 		if (ta.fd < 0)
 			return;
 
-		ta.data_len = entry->size;
+		// The size as it is now: the list may still hold that of a file since
+		// replaced (hbc.py put), which would cut a larger new one short.
+		struct stat st;
+
+		if (fstat (ta.fd, &st) || st.st_size <= 0 || st.st_size > LD_MAX_SIZE) {
+			gprintf ("no usable size for %s\n", filename);
+			close (ta.fd);
+			ld_error (result, sub_view, "read", text_err_read);
+			return;
+		}
+
+		ta.data_len = st.st_size;
 
 		if (entry->meta && entry->meta->name)
 			name = entry->meta->name;

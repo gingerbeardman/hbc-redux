@@ -95,6 +95,7 @@ test's own docstring: edit the docstring, then run the script.
 | [`dolphin_ogc_crash.py`](dolphin/dolphin_ogc_crash.py) | Crash an agent app in Dolphin, and check the agent recorded it and handed the crash on to libogc's crash screen. |
 | [`dolphin_options_edges.py`](dolphin/dolphin_options_edges.py) | Options > Grid edges in Dolphin (PR 7): the retail WAD in a throwaway NAND. |
 | [`dolphin_remote_input.py`](dolphin/dolphin_remote_input.py) | The PC's pointer and buttons (HBCI, hbc.py send_input) in Dolphin: HOME opens the overlay with no remote, the PC's pointer moves on it and goes away 500 ms after the last snapshot, A on the HBC slot opens its menu, B and HOME close it again, and a snapshot in an unknown format gets EINVAL. |
+| [`dolphin_replaced_app.py`](dolphin/dolphin_replaced_app.py) | An app's boot.dol replaced by a larger one while its page is open, in Dolphin: Load starts the new file whole. |
 | [`dolphin_replug.py`](dolphin/dolphin_replug.py) | Unplug and replug the emulated SD card while HBC runs, in Dolphin. |
 | [`dolphin_slotled.py`](dolphin/dolphin_slotled.py) | tests/apps/slotled_app's `check` in Dolphin: sdk/slotled's timer, its GPIO writes and its SYSCONF read run without a fault, and the report says what a Wii's would (tests/wii/wii_slotled.py checks it the same way). |
 | [`dolphin_smoke.py`](dolphin/dolphin_smoke.py) | Boot the channel DOL in an isolated Dolphin profile and check it over TCP. |
