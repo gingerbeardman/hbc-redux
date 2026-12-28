@@ -15,7 +15,7 @@ Monty Perrotti's revival of
 [The Homebrew Channel](https://github.com/fail0verflow/hbc) by fail0verflow,
 and most of the code is theirs. It went its own way after Reborn's 1.16.1.
 
-Current release: **26.12.3**. Versions are year, month and a count within the
+Current release: **26.12.4**. Versions are year, month and a count within the
 month. Title ID `00010001-4F484243` (`OHBC`), the same as HBC Reborn's, so it
 installs over Reborn, and next to the official Homebrew Channel (`LULZ`).
 

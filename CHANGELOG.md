@@ -5,6 +5,7 @@ results for each version are in [docs/history/](docs/history/).
 
 ## 26.12 ([details](docs/history/26.12.md))
 
+- **26.12.4** (2026-12-28): an app whose boot.dol was just replaced by a larger one starts, instead of "This is not a valid Wii application"
 - **26.12.3** (2026-12-27): no change to HBC itself: the README lists what Redux adds to HBC Reborn
 - **26.12.2** (2026-12-27): no change to HBC itself: the tests in CI's channel build can read the repository
 - **26.12.1** (2026-12-27): transfers always show the progress circle, evenly spaced between the name and the USB Gecko and network icons; Options loses its Progress row, and its setting buttons are larger; the host tests run on Linux and Windows again
