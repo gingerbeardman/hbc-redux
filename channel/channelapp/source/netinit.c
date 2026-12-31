@@ -13,6 +13,10 @@ static u32 boot_relaunches, streak;
 static u32 gateway_streak;
 // A gateway known to answer, carried across a relaunch for it (record word 3).
 static u32 boot_gateway, next_gateway;
+// netinit_slow_poll: the network was up and listening since boot, and when it
+// was last up, a button was last down and the last call was.
+static bool settled;
+static u64 slow_up_at, slow_input_at, slow_polled_at;
 
 void netinit_boot(const netinit_record *found) {
 	boot_relaunches = 0;
@@ -24,6 +28,8 @@ void netinit_boot(const netinit_record *found) {
 	next_gateway = 0;
 	streak = boot_relaunches;
 	gateway_streak = boot_relaunches;
+	settled = false;
+	slow_up_at = slow_input_at = slow_polled_at = 0;
 }
 
 u32 netinit_relaunches(void) {
@@ -54,6 +60,33 @@ bool netinit_reset_relaunch(void) {
 	if (boot_relaunches >= HBC_NET_JOIN_RELAUNCHES)
 		return false;
 	streak = boot_relaunches;
+	return true;
+}
+
+bool netinit_slow_poll(u64 now, bool up, bool input) {
+	// A start that came up but never held has cleared streak, not the run.
+	u32 run = !settled && boot_relaunches > streak ? boot_relaunches : streak;
+	u32 pause = run <= HBC_NET_FAST_RELAUNCHES ? HBC_NET_SLOW_FIRST_MS :
+		run == HBC_NET_FAST_RELAUNCHES + 1 ? 2 * HBC_NET_SLOW_FIRST_MS :
+		HBC_NET_SLOW_MOST_MS;
+
+	if (!slow_polled_at)
+		slow_up_at = now;
+	if (!slow_polled_at || input || ticks_to_millisecs(now - slow_polled_at) >= 1000)
+		slow_input_at = now;
+	slow_polled_at = now;
+	if (up) {
+		settled = true;
+		slow_up_at = now;
+		return false;
+	}
+	if (ticks_to_millisecs(now - slow_up_at) < pause ||
+			ticks_to_millisecs(now - slow_input_at) < HBC_NET_SLOW_IDLE_MS)
+		return false;
+	netdiag_event("Network down %llu ms after %u relaunches in a row: slow fresh-IOS relaunch",
+		(unsigned long long) ticks_to_millisecs(now - slow_up_at), (unsigned) run);
+	streak = run;
+	slow_up_at = now;
 	return true;
 }
 

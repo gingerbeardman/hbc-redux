@@ -50,6 +50,7 @@
 #endif
 #include "i18n.h"
 #include "dvd.h"
+#include "exitguard.h"
 #include "panic.h"
 #include "manage.h"
 #include "../../../sdk/hbc_agent/hbc_agent.h"
@@ -403,12 +404,15 @@ void main_real(void) {
 	// HBC starts the installed channel again through its own stub: Reload
 	// HBC, or the network's relaunch (netinit.h).
 	bool reload_hbc = false;
+	bool io_stuck, avatar_stopped;
 	// ...through a fresh IOS first: a network cleanup hung, or the worker
 	// could not be stopped, and libogc's state must not be started over.
 	bool reset_network_ios = false;
 	// ...counted in the MEM2 relaunch record: HBC relaunched itself for the
 	// network (a hung cleanup, a failed start, a silent gateway).
 	bool network_relaunch = false;
+	// ...one of the slow ones: no session of its own in the play log.
+	bool slow_relaunch = false;
 	// A hung cleanup seen by HOME's frame loop, for this loop to handle.
 	bool hang_pending = false;
 	bool can_reload;
@@ -524,6 +528,8 @@ void main_real(void) {
 				break;
 			}
 			show_message_timed(v_current, DLGMT_INFO, DLGB_OK,
+				can_reload && loader_net_may_relaunch() ?
+				"The network stopped responding.\nHBC will restart later to try again." :
 				"The network stopped responding.\nIt comes back the next time HBC starts.",
 				0, NET_POPUP_TIMEOUT_S);
 		}
@@ -647,6 +653,17 @@ void main_real(void) {
 			app_entry_scan();
 
 		view_plot (v_current, DIALOG_MASK_COLOR, &bd, &bh, &bu);
+		// The network stays down and nobody is using the menu: a fresh IOS
+		// (netinit.h). From here, not the network worker, which may itself be
+		// blocked inside IOS.
+		if (can_reload && v_current == v_browser && !loading &&
+				loader_net_may_relaunch() &&
+				netinit_slow_poll(gettime(), loader_tcp_initialized(), bd || bh)) {
+			hlog("Network: restarting HBC with a fresh IOS\n");
+			reload_hbc = reset_network_ios = network_relaunch = slow_relaunch = true;
+			should_exit = true;
+			break;
+		}
 		// hbc.py keeps getting answers while an app's details or About
 		// show (the app list signals below, once it knows nothing loads).
 		if (v_current != v_browser) {
@@ -855,6 +872,13 @@ void main_real(void) {
 						if (!devnet_take_upload_name(launch_name, sizeof(launch_name)))
 							wiiload_name(launch_name, sizeof(launch_name), &ld_res);
 						strlcpy(launch_dir, ld_res.dirname, sizeof(launch_dir));
+#ifdef HBC_TEST_KEEPIOS
+						// Test builds only: a sent app named keepios... is
+						// launched as one with <no_ios_reload/>.
+						no_ios_reload = !strncmp(launch_name, "keepios", 7);
+						netdiag_event("Sent app '%s': %s", launch_name,
+							no_ios_reload ? "same IOS" : "IOS reload");
+#endif
 					}
 
 					break;
@@ -1050,7 +1074,10 @@ void main_real(void) {
 
 	// Before an IOS reload or a launch: the play record is cleared, and HBC's
 	// session (and the app it launches) goes into the Message Board's play log.
-	playtime_leave(reloced ? launch_name : NULL, reloced ? launch_dir : NULL);
+	if (slow_relaunch)
+		playtime_wait();
+	else
+		playtime_leave(reloced ? launch_name : NULL, reloced ? launch_dir : NULL);
 
 	// because the tcp thread is the only one that can block after the exit
 	// command is sent, deinit it first. this gives the other threads a chance
@@ -1079,22 +1106,38 @@ void main_real(void) {
 #ifdef ENABLE_UPDATES
         http_deinit ();
 #endif
-	app_entry_deinit ();
+	exitguard_start ();
+	exitguard_step ("avatar loader");
+	io_stuck = !avatar_stop ();
+	avatar_stopped = !io_stuck;
+	if (!app_entry_deinit ())
+		io_stuck = true;
 
+	exitguard_step ("video");
 	gfx_deinit ();
 	cursors_deinit ();
 
+	exitguard_step ("menu");
 	browser_deinit ();
 
 	dialogs_deinit ();
-	avatar_deinit ();
+	if (avatar_stopped)
+		avatar_deinit ();
 	view_deinit ();
 	widgets_deinit ();
 	font_deinit ();
 	theme_deinit();
+#ifdef HBC_TEST_EXIT_STUCK
+	// Test builds only: a step that never ends.
+	exitguard_step ("test stall");
+	for (;;)
+		usleep (1000 * 1000);
+#endif
+	exitguard_step ("settings");
 
 	settings.sideways_remotes = hbc_agent_sideways_remotes();
 	settings_save();
+	exitguard_step ("leaving");
 
 	if (reload_hbc) {
 		if (reset_network_ios) {
@@ -1117,9 +1160,11 @@ void main_real(void) {
 		memcpy((void *) 0x80001800, stub_bin, stub_bin_size);
 		*conf_title_id = MY_TITLEID;
 		*conf_magic = STUB_MAGIC;
+		*STUB_ADDR_WARM = 0;	// not in this IOS: a reload is asked for
 		DCFlushRange((void *) 0x80001800, stub_bin_size);
-		DCFlushRange(conf_magic, 16);
+		DCFlushRange(conf_magic, 32);
 		ICInvalidateRange((void *) 0x80001800, stub_bin_size);
+		exitguard_stop ();
 		loader_exec((entry_point) 0x80001800);
 	}
 
@@ -1129,7 +1174,8 @@ void main_real(void) {
 	}
 
 	if (reloced) {
-		if (!no_ios_reload) {
+		// A request a card never answered stays in this IOS: end it.
+		if (!no_ios_reload || io_stuck) {
 			if (ahb_access) {
 				gprintf ("patching IOS for AHB access post-reload...\n");
 				int res = patch_ahbprot_reset();
@@ -1155,6 +1201,7 @@ void main_real(void) {
 		}
 
 		gprintf ("branching to %p\n", ep);
+		exitguard_stop ();
 		loader_exec (ep);
 	}
 

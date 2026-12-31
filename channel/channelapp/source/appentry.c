@@ -21,6 +21,7 @@
 
 #include "appentry.h"
 #include "bootlog.h"
+#include "exitguard.h"
 #include "apprun.h"
 
 typedef struct {
@@ -827,48 +828,71 @@ void app_entry_init(void) {
 	}
 }
 
-void app_entry_deinit (void) {
+// How long leaving waits for a card or drive to answer.
+#define DEINIT_WAIT_MS 3000
+
+static bool lock_within(mutex_t m, u32 ms) {
+	u32 t;
+
+	for (t = 0; LWP_MutexTryLock(m) != 0; t += 20) {
+		if (t >= ms)
+			return false;
+		usleep(20 * 1000);
+	}
+	return true;
+}
+
+bool app_entry_deinit (void) {
+	u32 t;
 	u8 i;
 
-	if (ta_ae.running) {
-		gprintf ("stopping app entry thread\n");
+	if (!ta_ae.running)
+		return true;
 
-		for (i = 0; i < 25; ++i) {
-			if (LWP_MutexTryLock (ta_ae.cmutex) == 0) {
-				break;
-			}
-			usleep (20 * 1000);
-		}
-		if (i < 25) {
-			gprintf ("sending app entry thread the exit cmd\n");
-			ta_ae.cmd = AE_CMD_EXIT;
-			LWP_SetThreadPriority (ae_thread, LWP_PRIO_HIGHEST);
-			LWP_CondBroadcast (ta_ae.cond);
-			LWP_MutexUnlock (ta_ae.cmutex);
-			LWP_JoinThread(ae_thread, NULL);
-			LWP_CondDestroy (ta_ae.cond);
-			LWP_MutexDestroy (ta_ae.cmutex);
-			app_entries_free ();
-		} else {
-			gprintf("app entry thread didn't shutdown gracefully!\n");
-		}
-
-		if (device_active >= 0) {
-			fatUnmount(devices[device_active].name);
-			dev_shutdown(device_active);
-		}
-		LWP_MutexLock(extra_lock);
-		for (i = 0; i < DEVICE_COUNT; ++i)
-			if (extra_mounted[i]) {
-				fatUnmount(devices[i].name);
-				dev_shutdown(i);
-				extra_mounted[i] = false;
-			}
-		LWP_MutexUnlock(extra_lock);
-
-		USB_Deinitialize();
+	gprintf ("stopping app entry thread\n");
+	exitguard_step("app list thread");
+	if (!lock_within(ta_ae.cmutex, DEINIT_WAIT_MS)) {
+		gprintf("app entry thread didn't shutdown gracefully!\n");
+		return false;
 	}
+	gprintf ("sending app entry thread the exit cmd\n");
+	ta_ae.cmd = AE_CMD_EXIT;
+	LWP_SetThreadPriority (ae_thread, LWP_PRIO_HIGHEST);
+	LWP_CondBroadcast (ta_ae.cond);
+	LWP_MutexUnlock (ta_ae.cmutex);
+	for (t = 0; ta_ae.running; t += 20) {
+		if (t >= DEINIT_WAIT_MS)
+			return false;
+		usleep(20 * 1000);
+	}
+	LWP_JoinThread(ae_thread, NULL);
+	LWP_CondDestroy (ta_ae.cond);
+	LWP_MutexDestroy (ta_ae.cmutex);
+	app_entries_free ();
 
+	// Before any unmount: a file request's thread holds it while it starts
+	// or mounts a device, which a card that does not answer never ends.
+	exitguard_step("card or drive request");
+	if (!lock_within(extra_lock, DEINIT_WAIT_MS))
+		return false;
+	exitguard_step("unmount");
+	if (device_active >= 0) {
+		fatUnmount(devices[device_active].name);
+		dev_shutdown(device_active);
+	}
+	for (i = 0; i < DEVICE_COUNT; ++i)
+		if (extra_mounted[i]) {
+			fatUnmount(devices[i].name);
+			dev_shutdown(i);
+			extra_mounted[i] = false;
+		}
+	LWP_MutexUnlock(extra_lock);
+
+	exitguard_step("usb");
+	// No limit of its own: with USB stuck, reloading IOS for the app hung too
+	// (a black screen, .247). exitguard restarts HBC.
+	USB_Deinitialize();
+	return true;
 }
 
 void app_entry_scan(void) {
@@ -964,6 +988,11 @@ void app_entry_mount_for(const char *path) {
 	if (i == DEVICE_COUNT || i == device_active || !strncmp(devices[i].name, "card", 4))
 		return;
 	LWP_MutexLock(extra_lock);
+#ifdef HBC_TEST_SD_STUCK
+	// Test builds only: as if the card never answered this request.
+	for (;;)
+		usleep(1000 * 1000);
+#endif
 	if (extra_mounted[i] && !dev_inserted(i)) {
 		fatUnmount(devices[i].name);
 		dev_shutdown(i);

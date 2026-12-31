@@ -123,6 +123,17 @@ static void __attribute__((noreturn)) panic_leave(void)
 	panic_spin();
 }
 
+void panic_restart_hbc(void)
+{
+	mtmsr(mfmsr() & ~MSR_EE);
+	// Not the stub's start in this IOS: a request may be stuck in it.
+	*STUB_ADDR_WARM = 0;
+	DCFlushRange((void *) STUB_ADDR_WARM, 4);
+	*STUB_ADDR_MAGIC = STUB_MAGIC;
+	*STUB_ADDR_TITLE = MY_TITLEID;
+	panic_leave();
+}
+
 // ---- _panic: a failed allocation -----------------------------------------------
 
 #define PANIC_RELOAD_S 20

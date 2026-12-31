@@ -79,6 +79,7 @@ static char shown_name[MII_NAME_UTF8_MAX + 1];
 static u32 frame_us, draw_us, interval_us, frames;   // averaged over the last 64 frames
 static u64 last_frame;
 static lwp_t thread = LWP_THREAD_NULL;
+static volatile bool loading;   // its thread is in loader()
 static u8 stack[AV_STACK] ATTRIBUTE_ALIGN(32);
 static gfx_entity entity;
 static mii_pose pose;   // this frame's, from avatar_frame() for avatar_draw()
@@ -145,6 +146,7 @@ static void *loader(void *arg) {
 	void *r = loader_body(arg);
 
 	fpu_release();
+	loading = false;
 	return r;
 }
 
@@ -232,7 +234,9 @@ static void *loader_body(void *arg) {
 static void start(void) {
 	state = AV_LOADING;
 	poison_fill(stack, AV_STACK);
+	loading = true;
 	if (LWP_CreateThread(&thread, loader, NULL, stack, AV_STACK, AV_PRIO) < 0) {
+		loading = false;
 		thread = LWP_THREAD_NULL;
 		state = AV_NONE;
 	}
@@ -264,6 +268,21 @@ static void unload(void) {
 	state = AV_NONE;
 	fx_reset();
 	LWP_MutexUnlock(lock);
+}
+
+// How long leaving waits for the loader: a read in progress ends well within it.
+#define DEINIT_WAIT_MS 3000
+
+bool avatar_stop(void) {
+	u32 t;
+
+	stopping = true;
+	for (t = 0; loading; t += 20) {
+		if (t >= DEINIT_WAIT_MS)
+			return false;
+		usleep(20 * 1000);
+	}
+	return true;
 }
 
 void avatar_deinit(void) {

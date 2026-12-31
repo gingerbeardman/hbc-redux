@@ -5,6 +5,7 @@ results for each version are in [docs/history/](docs/history/).
 
 ## 26.12 ([details](docs/history/26.12.md))
 
+- **26.12.5** (2026-12-31): back from an app that keeps HBC's IOS (`<no_ios_reload/>`), HBC really starts in that IOS, so the Wi-Fi stays up; USB an app left open no longer hangs HBC as it starts the next one; a card that does not answer no longer keeps HBC from leaving, and an exit stuck for 20 s restarts HBC; a network that will not start no longer stays off for good: HBC tries a fresh IOS again after 1 minute, 2, then every 5
 - **26.12.4** (2026-12-28): an app whose boot.dol was just replaced by a larger one starts, instead of "This is not a valid Wii application"
 - **26.12.3** (2026-12-27): no change to HBC itself: the README lists what Redux adds to HBC Reborn
 - **26.12.2** (2026-12-27): no change to HBC itself: the tests in CI's channel build can read the repository

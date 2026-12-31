@@ -232,10 +232,10 @@ $(DIR_BUILD)/%.enc.po: $(DIR_I18N)/%.po
 	@echo $(@F)
 	@msgconv -t $(ENCODING) -o $@ $<
 
-# stub.c alone at -Os: with the warm return the stub must still end below
+# stub.c and ios.c at -Os: with the warm return the stub must still end below
 # STUB_ADDR_MAGIC (0x1700 bytes). The register restore helpers -Os calls
 # are in stub/warm_asm.S.
-$(DIR_BUILD)/stub.o: CFLAGS_STUB += -Os
+$(DIR_BUILD)/stub.o $(DIR_BUILD)/ios.o: CFLAGS_STUB += -Os
 
 $(DIR_BUILD)/%.o: $(DIR_STUB)/%.c
 	@echo $(@F)

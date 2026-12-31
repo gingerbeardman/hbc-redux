@@ -25,6 +25,7 @@
 #include "panic.h"
 
 #include "loader.h"
+#include "exitguard.h"
 #include "netinit.h"
 #include "netlink.h"
 #include "netrecovery.h"
@@ -389,6 +390,12 @@ static void kd_startup_report (s32 *words0) {
 
 	*words0 = 0;
 	link = netlink_status(&ncd);
+	// KD's open and ioctl have no time limit. On 192.168.1.247 (2026-12-31)
+	// NCD was silent, and the worker never came back from the KD call.
+	if (link == -ETIMEDOUT) {
+		netdiag_event("KD: not asked, NCD is silent");
+		return;
+	}
 	fd = IOS_Open(path, 0);
 	if (fd < 0) {
 		netdiag_event("KD: open %d; NCD link %d (%s), result %d", (int) fd,
@@ -422,6 +429,10 @@ static void start_link_note (s32 link, s32 ncd) {
 	start_link = link;
 	netdiag_event("Start link: %d (%s), NCD %d", (int) link, netwatch_link_name(link),
 		(int) ncd);
+}
+
+bool loader_net_may_relaunch (void) {
+	return relaunch_allowed() && start_link != NCD_LINK_NONE;
 }
 
 // Never waits for IOS (netlink.h): it runs inside netinit_wait, whose deadline
@@ -1124,6 +1135,19 @@ static void * ld_tcp_func (void *arg) {
 		if (ta->cmd == LDTCPCMD_INIT) {
 			ta->cmd = LDTCPCMD_IDLE;
 
+			// Asked for by hand, or by the idle check, while IOS's network is
+			// stuck (netlink.h): never in this IOS, a fresh one instead.
+			if (netlink_silent()) {
+				ta->state = LDTCPS_UNINITIALIZED;
+				netdiag_event("No start in this IOS, NCD is silent%s",
+					relaunch_allowed() ? ": fresh-IOS relaunch requested" : "");
+				if (relaunch_allowed()) {
+					net_relaunch_now = true;
+					net_relaunch_wanted = true;
+				}
+				continue;
+			}
+
 			// The installed channel's first relaunches in a row go fast
 			// (netinit.h); otherwise the backoff retries. Not while the idle
 			// check's recovery runs: that one is logged, not relaunched.
@@ -1223,6 +1247,21 @@ static void * ld_tcp_func (void *arg) {
 				injected_init_failure = true;
 				res = -ETIMEDOUT;
 				netdiag_event("TEST: injected INIT timeout");
+			}
+#endif
+#ifdef HBC_TEST_NET_LOOP
+			// Test builds only: no network until HBC_TEST_NET_LOOP relaunches
+			// in a row. The quick ones' starts fail; after them the worker
+			// blocks for good, holding its mutex, as on 2026-12-31.
+			if (netinit_relaunches() < HBC_TEST_NET_LOOP) {
+				netdiag_event("TEST: net loop, relaunches %u", (unsigned) netinit_relaunches());
+#ifdef HBC_TEST_NCD_SILENT
+				res = netinit_relaunches() >= HBC_NET_FAST_RELAUNCHES ? -EMFILE : -ETIMEDOUT;
+#else
+				while (netinit_relaunches() >= HBC_NET_FAST_RELAUNCHES)
+					usleep(1000 * 1000);
+				res = -ETIMEDOUT;
+#endif
 			}
 #endif
 			if (res < 0) {
@@ -1625,6 +1664,21 @@ void loader_init (void) {
 	netdiag_event("HBC %s boot: IOS%u rev %u, title %016llx", CHANNEL_BUILD_STR,
 		(unsigned) IOS_GetVersion(), (unsigned) IOS_GetRevision(),
 		(unsigned long long) title_get_id());
+	{
+		// The stub's record of how it started HBC (stub.c).
+		volatile u32 *way = (volatile u32 *) (HBC_RETURN_ADDR | 0x40000000);
+
+		if (way[0] == STUB_WARM_MAGIC)
+			netdiag_event("Return: %s (step %u, 0x%08x, USB stuck %u)", way[1] == 9 ?
+				"same IOS" : "IOS reload", (unsigned) way[1], (unsigned) way[2], (unsigned) way[3]);
+		way[0] = 0;
+	}
+	{
+		const char *stuck = exitguard_boot();
+
+		if (stuck)
+			netdiag_event("The last exit was stuck in: %s", stuck);
+	}
 	if (netinit_relaunches())
 		netdiag_event("Network relaunch %u in a row led to this boot",
 			(unsigned) netinit_relaunches());
@@ -1817,7 +1871,16 @@ void loader_signal_threads (void) {
 			// again by itself, waiting 2 s, then 4, up to 32: an unattended Wii
 			// would stay off the network until Z or the network icon is pressed.
 			// After KD's -33 (net_unjoinable): 5 s, then 10, 20, 30.
-			if (!net_failed_at) {
+			// Not while IOS's network is stuck (netlink.h): the menu's slow
+			// relaunch (netinit.h) is the way back.
+			if (netlink_silent ()) {
+				static bool said;
+
+				if (!said)
+					netdiag_event("No retry in this IOS: NCD is silent");
+				said = true;
+				net_failed_at = 0;
+			} else if (!net_failed_at) {
 				u32 first = net_unjoinable ? 5000 : 2000;
 				u32 most = net_unjoinable ? 30000 : 32000;
 

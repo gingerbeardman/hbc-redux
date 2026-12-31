@@ -13,6 +13,10 @@
 // mii_id: the creation ID (hex) of the Mii chosen in the picker, from
 // settings.xml; "" or NULL, or a Mii no longer there: the first favourite.
 void avatar_init(const char *mii_id);
+// Leaving HBC, before the card is unmounted: its loader mounts the card by
+// itself, and would again after the unmount. False when the loader still waits
+// for a card: then no avatar_deinit, and only an IOS reload ends the request.
+bool avatar_stop(void);
 void avatar_deinit(void);
 
 // Loads it again (after Save Mii faces, or a new SD card).

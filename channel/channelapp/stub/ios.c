@@ -316,6 +316,25 @@ int _ios_ioctlv(int fd, u32 n, u32 in_count, u32 out_count, struct ioctlv *vec, 
 	}
 }
 
+// An ioctl with no input. out: 32-byte aligned, or 0.
+int ios_ioctl(int fd, u32 n, void *out, u32 out_len) {
+	memset(&ipc, 0, sizeof ipc);
+	if (out)
+		DCFlushRange(out, out_len);
+
+	ipc.cmd = 6;
+	ipc.fd = fd;
+	ipc.arg[0] = n;
+	ipc.arg[3] = out ? (u32)virt_to_phys(out) : 0;
+	ipc.arg[4] = out_len;
+
+	if (ipc_send_request() || ipc_recv_reply())
+		return IOS_ETIMEOUT;
+	if (out)
+		DCInvalidateRange(out, out_len);
+	return ipc.result;
+}
+
 int ios_ioctlv(int fd, u32 n, u32 in_count, u32 out_count, struct ioctlv *vec) {
 	return _ios_ioctlv(fd, n, in_count, out_count, vec, 0);
 }
@@ -342,8 +361,8 @@ static void ipc_cleanup_request(void) {
 		ipc_bell(2);
 }
 
-void reset_ios(void) {
-	int i, stuck = 0;
+void ios_flush(void) {
+	int i;
 
 	debug_string("Flushing IPC transactions");
 	for (i = 0; i < 10; i++) {
@@ -354,6 +373,10 @@ void reset_ios(void) {
 		debug_string(".");
 	}
 	debug_string(" Done.\n\r");
+}
+
+int ios_close_all(void) {
+	int i, stuck = 0;
 
 	debug_string("Closing file descriptors");
 	for (i = 0; i < 32; i++) {
@@ -364,6 +387,7 @@ void reset_ios(void) {
 		debug_string(".");
 	}
 	debug_string(" Done.\n\r");
+	return stuck;
 }
 
 // ---- Last resorts, when nothing could launch a title ---------------------------

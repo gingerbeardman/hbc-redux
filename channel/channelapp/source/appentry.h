@@ -57,7 +57,9 @@ extern u32 entry_count;
 extern u32 app_entry_scan_ms;
 
 void app_entry_init (void);
-void app_entry_deinit (void);
+// False when a request to a card or drive has not answered: its thread still
+// waits, nothing was unmounted, and only an IOS reload ends the request.
+bool app_entry_deinit (void);
 
 void app_entries_free(void);
 

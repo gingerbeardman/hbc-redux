@@ -12,6 +12,10 @@
 
 void panic_install_exception_screen(void);
 
+// The installed HBC again through the return stub, with a fresh IOS. For a
+// thread that finds HBC stuck: asks nothing of libogc's threads or IPC.
+void panic_restart_hbc(void) __attribute__((noreturn));
+
 #define panic() _panic(S2I(__FILE__)^0xDEADBEEF, __LINE__)
 void _panic(u32 file, u32 line) __attribute__((noreturn));
 

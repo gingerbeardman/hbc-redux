@@ -219,11 +219,15 @@ known, so it stays `true`.
 
 #### Test builds
 
-Both build with `EXTRA_CFLAGS=-D...` and are for Dolphin or a bench Wii:
+These build with `EXTRA_CFLAGS=-D...` and are for Dolphin or a bench Wii:
 
 - `HBC_TEST_USB_STUCK`: the USB check says `usb_stuck` whatever USB answers,
   so HBC takes the paths above. In Dolphin no EHCI port has a device and its
   NAND has no IOS80, so the remotes stay off.
+- `HBC_TEST_KEEPIOS`: an app sent with a name that starts `keepios` launches as
+  one with `<no_ios_reload/>`, for `tests/dolphin/dolphin_warm_return.py`.
+- `HBC_TEST_SD_STUCK`: a card that never answers as HBC leaves;
+  `HBC_TEST_EXIT_STUCK`: an exit step that never ends (`exitguard.c`).
 - `HBC_TEST_BOOT_STALL`: a start-up call named `test stall` that takes 12 s,
   so the TV list shows.
 
@@ -488,6 +492,9 @@ attempts, and the menu watches every cleanup from outside (`netrecovery.c`):
 hangs libogc cannot start the network again in the same HBC (its start keeps
 a private busy flag only an IOS reply clears).
 
+- MEM2 past `netinit.c`'s record: how the stub started HBC (`0x91801180`,
+  `HBC_RETURN_ADDR` in `config.h`) and the exit step that got stuck
+  (`0x918011c0`, `exitguard.h`). HBC logs both as it starts, then clears them.
 - `netinit.c`: the fresh-IOS relaunch. While fewer than 3 relaunches in a
   row have happened, the installed channel running as itself gives a start
   20 s and goes to the relaunch at libogc's own timeout instead of retrying in
@@ -500,6 +507,10 @@ a private busy flag only an IOS reply clears).
   Menu boot starts from 0. After 3, in a DOL, and with `net_hang` `wait`,
   starts get 30 s and the backoff retries; a hung cleanup leaves the network
   off. `reload` relaunches after every hung cleanup.
+  After them the menu relaunches further apart (`netinit_slow_poll`, 26.12.5):
+  once the network has been down 1 minute, then 2, then every 5, at the app
+  list with no button pressed for 30 s. Not with `wait`, nor when IOS has no
+  connection selected.
 - `netwatch.c`: every 4 s while idle, NCD's link status
   (`/dev/net/ncd/manage` ioctlv 7) and IOS's address; a link that reads none
   or wireless down (only when it read wired or wireless up as the network

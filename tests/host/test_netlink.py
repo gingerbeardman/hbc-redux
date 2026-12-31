@@ -147,6 +147,22 @@ int main(void) {
     assert(netlink_status(&ncd) == 5);
     assert(!silent_notes);
 
+    assert(!netlink_silent());                // nothing in flight
+
+    // Silent once a question has waited the time limit, until it is answered.
+    open_ms = HBC_NETLINK_TIMEOUT_MS + 500;
+    netlink_ask();
+    assert(!netlink_silent());
+    netlink_wait(HBC_NETLINK_TIMEOUT_MS - 1);
+    assert(!netlink_silent());
+    netlink_wait(1);
+    assert(netlink_silent());
+    netlink_ask();                            // asks nothing new
+    assert(netlink_silent());
+    netlink_wait(2000);
+    assert(!netlink_silent() && netlink_take(&link, &ncd));
+    open_ms = 1;
+
     // The hang of 2026-12-27: IOS keeps the question. The start still ends at
     // its deadline, to the millisecond, and so gets its relaunch.
     status_ms = NEVER;

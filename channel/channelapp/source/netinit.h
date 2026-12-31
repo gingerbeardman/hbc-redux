@@ -21,8 +21,8 @@
 // A network cleanup that never returns (netrecovery.h) leaves libogc unable
 // to start the network again in this HBC, so the same relaunch, counted in
 // the same run, is the only way back: after HBC_NET_FAST_RELAUNCHES in a row
-// HBC carries on without the network until it is started again, as it does
-// in a DOL or with net-hang wait. net-hang reload relaunches every time.
+// the slow ones below follow. In a DOL, or with net-hang wait, HBC carries on
+// without the network until it is started again. net-hang reload relaunches every time.
 
 #include <stdbool.h>
 #include <gctypes.h>
@@ -47,6 +47,16 @@
 // stay that way through two or three fresh IOSes (2026-11-12, about 8 s
 // each), so its relaunches in a row get more room.
 #define HBC_NET_JOIN_RELAUNCHES 6
+// After the quick relaunches (26.12.5): a fresh IOS still goes, further apart,
+// while the menu is idle. On 192.168.1.247 (2026-12-31) the quick ones were
+// used up in 25 s; then the network worker blocked for good inside an IOS
+// call, and HBC sat off the network for three hours. So the menu asks
+// (netinit_slow_poll), whatever the worker is doing: once the network has
+// been down HBC_NET_SLOW_FIRST_MS, then twice that, then every
+// HBC_NET_SLOW_MOST_MS, and never within HBC_NET_SLOW_IDLE_MS of a button.
+#define HBC_NET_SLOW_FIRST_MS 60000u
+#define HBC_NET_SLOW_MOST_MS 300000u
+#define HBC_NET_SLOW_IDLE_MS 30000u
 // Every automatic relaunch's countdown, whatever led to it (a failed start,
 // a hung cleanup, a silent gateway): the message HBC shows before it goes.
 #define HBC_NET_RELAUNCH_COUNTDOWN_S 3
@@ -87,6 +97,11 @@ bool netinit_gateway_relaunch(u32 gateway);
 // not clear, so a reset after every start stops after
 // HBC_NET_JOIN_RELAUNCHES in a row.
 bool netinit_reset_relaunch(void);
+// Each frame of the idle app list, up: the network is up and listening,
+// input: a button is down. Whether a fresh-IOS relaunch is due now; if so the
+// record left for it continues the run, unless the network was up meanwhile.
+// A gap between calls (HOME, a dialog, an app's details) counts as input.
+bool netinit_slow_poll(u64 now, bool up, bool input);
 // The gateway that answered before the relaunch that led to this boot, or 0.
 u32 netinit_known_gateway(void);
 // The record to leave for the relaunch.

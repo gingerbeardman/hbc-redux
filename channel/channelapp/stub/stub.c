@@ -27,12 +27,12 @@
 #include "../config.h"
 
 #define IOCTL_ES_LAUNCH					0x08
+#define IOCTL_ES_OPENCONTENT			0x09
 #define IOCTL_ES_READCONTENT			0x0A
 #define IOCTL_ES_CLOSECONTENT			0x0B
 #define IOCTL_ES_GETVIEWCNT				0x12
 #define IOCTL_ES_GETVIEWS				0x13
 #define IOCTL_ES_GETTITLEID				0x20
-#define IOCTL_ES_OPENTITLECONTENT		0x24
 
 struct ioctlv vecs[3] __attribute__((aligned(32)));
 
@@ -40,6 +40,8 @@ u64 *conf_magic = STUB_ADDR_MAGIC;
 u64 *conf_titleID = STUB_ADDR_TITLE;
 
 int es_fd;
+
+s32 IOS_GetVersion();
 
 static u64 xtitleID __attribute__((aligned(32)));
 static u32 cntviews __attribute__((aligned(32)));
@@ -114,6 +116,9 @@ int LaunchTitle(u64 titleID) {
 #define WARM_MAX 0x400000
 #define WARM_CHUNK 0x10000
 
+// How this return went, for HBC to log (config.h).
+#define WAY ((volatile u32 *) (HBC_RETURN_ADDR | 0x40000000))	// uncached
+
 extern void warm_go(const u32 *dol) __attribute__((noreturn));
 
 static u32 es_word __attribute__((aligned(32)));
@@ -127,6 +132,28 @@ static int es_word_call(u32 n, u32 word, void *out, u32 out_len) {
 	return ios_ioctlv(es_fd, n, 1, out ? 1 : 0, vecs);
 }
 
+// Most apps leave without libogc's USB_Deinitialize: IOS still holds their wait
+// for a device change after their connections are closed, and HBC's own shutdown
+// of USB in the same IOS may then never be answered (6 of 8 on a real Wii), so
+// that HBC hangs as it starts the next app. Opening USB and shutting it down
+// here ends that, where the wait has a limit. Returns how many calls got no
+// answer: then HBC must not start in this IOS.
+#define USBV5_SHUTDOWN 2
+
+static int EndUSB(void) {
+	static const char *const path[2] = { "/dev/usb/hid", "/dev/usb/ven" };
+	int i, fd, stuck = 0;
+
+	for(i = 0; i < 2; i++) {
+		fd = ios_open(path[i], 0);
+		if(fd == IOS_ETIMEOUT) stuck++;
+		if(fd < 0) continue;
+		if(ios_ioctl(fd, USBV5_SHUTDOWN, 0, 0) == IOS_ETIMEOUT ||
+		   ios_close(fd) == IOS_ETIMEOUT) stuck++;
+	}
+	return stuck;
+}
+
 static void WarmReturn(u64 titleID) {
 	u32 *dol = (u32 *) WARM_SCRATCH;
 	u32 pos;
@@ -138,21 +165,19 @@ static void WarmReturn(u64 titleID) {
 	ret = ios_ioctlv(es_fd, IOCTL_ES_GETTITLEID, 0, 1, vecs);
 	debug_uint(ret);
 	debug_string("\n\r");
+	WAY[1] = 2;
+	WAY[2] = ret < 0 ? (u32) ret : (u32) xtitleID;
 	// Not HBC's title: IOS was reloaded since HBC ran, so an ES launch.
 	if(ret < 0 || xtitleID != titleID) return;
-	if(GetViews(titleID) < 1) return;
 
-	es_word = 1;	// content index 1: the DOL
-	vecs[0].data = &xtitleID;
-	vecs[0].len = 8;
-	vecs[1].data = tikviews;
-	vecs[1].len = 0xd8;
-	vecs[2].data = &es_word;
-	vecs[2].len = 4;
-	cfd = ios_ioctlv(es_fd, IOCTL_ES_OPENTITLECONTENT, 3, 0, vecs);
-	debug_string("OpenTitleContent: ");
+	// Content index 1, the DOL, as the running title's own. Not
+	// OpenTitleContent: ES refuses HBC that (-1026, access rights).
+	cfd = es_word_call(IOCTL_ES_OPENCONTENT, 1, 0, 0);
+	debug_string("OpenContent: ");
 	debug_uint(cfd);
 	debug_string("\n\r");
+	WAY[1] = 3;
+	WAY[2] = cfd;
 	if(cfd < 0) return;
 
 	// To the end of the content: ES reads less than asked there.
@@ -169,6 +194,8 @@ static void WarmReturn(u64 titleID) {
 	if(ret < 0 || ret == WARM_CHUNK || pos < 0x100 ||
 	   dol[56] < 0x80003000 || dol[56] >= 0x81800000) return;
 
+	WAY[1] = 9;
+	WAY[2] = pos;
 	ios_close(es_fd);
 	debug_string("Starting HBC in this IOS\n\r");
 	warm_go((const u32 *) (WARM_SCRATCH | 0x40000000));	// uncached view
@@ -205,18 +232,34 @@ int es_init(void) {
 void _main (void) {
 		int iosver;
 		u64 titleID = MY_TITLEID;
+#if HBC_WARM_RETURN
+		int warm;
+#endif
 		
         debug_string("\n\rHomebrew Channel stub code\n\r");
 		
 		if(*conf_magic == STUB_MAGIC) titleID = *conf_titleID;
 			
-		reset_ios();
+		ios_flush();
+#if HBC_WARM_RETURN
+		// A return in this IOS needs one that answers. USB's version 5 hosts
+		// are IOS58's; HBC uses no USB host in another IOS.
+		warm = *STUB_ADDR_WARM == STUB_WARM_MAGIC && titleID == MY_TITLEID;
+		if(ios_close_all()) warm = 0;
+		WAY[3] = warm && IOS_GetVersion() == 58 ? EndUSB() : 0;
+		if(WAY[3]) warm = 0;
+#else
+		ios_close_all();
+#endif
 
 		if(es_init() < 0) goto fail;
 
 #if HBC_WARM_RETURN
 		// Back only on failure, before anything is overwritten.
-		if(*STUB_ADDR_WARM == STUB_WARM_MAGIC && titleID == MY_TITLEID)
+		WAY[0] = STUB_WARM_MAGIC;
+		WAY[1] = 1;
+		WAY[2] = *STUB_ADDR_WARM;
+		if(warm)
 			WarmReturn(titleID);
 #endif
 

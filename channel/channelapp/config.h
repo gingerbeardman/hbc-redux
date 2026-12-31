@@ -1,8 +1,8 @@
 #ifndef _CONFIG_H_
 #define _CONFIG_H_
 
-#define CHANNEL_VERSION_DATE 202612280150llu
-#define CHANNEL_VERSION_STR "26.12.4"
+#define CHANNEL_VERSION_DATE 202612311345llu
+#define CHANNEL_VERSION_STR "26.12.5"
 
 //#define DEBUG_APP
 //#define DEBUG_STUB
@@ -57,6 +57,12 @@ void memstats(int reset);
 #endif
 #define STUB_WARM_MAGIC 0x5741524du /* WARM */
 #define STUB_ADDR_WARM ((u32 *) 0x80002f10)
+// The stub's record of how it started HBC, in MEM2 so that it outlives an ES
+// launch; HBC logs it and clears it (loader_init). STUB_WARM_MAGIC, the last step
+// reached (1: not asked for or not possible, 2: ES's title is not HBC's, 3: the
+// DOL would not open, 9: started in the same IOS), that step's value, and how
+// many of USB's calls got no answer.
+#define HBC_RETURN_ADDR 0x91801180
 // The stub's code and data end below the magic.
 #define STUB_MAX_SIZE 0x1700
 

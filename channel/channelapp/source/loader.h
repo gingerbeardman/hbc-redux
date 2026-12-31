@@ -54,6 +54,9 @@ u32 loader_net_ip (void);
 // A failed start, or a gateway silent after an automatic restart, wants a
 // fresh-IOS relaunch (netinit.h): pending, and taken once by main().
 bool loader_net_relaunch_pending (void);
+// Whether the menu's slow relaunches (netinit.h) may go: HBC may relaunch for
+// the network at all, and IOS has a connection to try.
+bool loader_net_may_relaunch (void);
 bool loader_take_net_relaunch (void);
 // After loader_take_net_relaunch: the relaunch goes at once, no countdown.
 bool loader_take_net_relaunch_now (void);

@@ -92,6 +92,7 @@ test's own docstring: edit the docstring, then run the script.
 | [`dolphin_mii_playground.py`](dolphin/dolphin_mii_playground.py) | HBC's Mii playground in Dolphin, driven as a person would: the retail WAD in a throwaway NAND with one Mii, a synthetic RFL_Res.dat on the SD card (no Nintendo data: the head draws nothing visible), and, with MII_REAL_BODIES set to a folder holding your own maleBody.brres and femaleBody.brres (from the Mii Channel), those bodies on the throwaway SD card too, for the real animations; with MII_REAL_EFFECTS, a folder with your own effect_nigaoe.breff and .breft, the effects too. |
 | [`dolphin_network_recovery.py`](dolphin/dolphin_network_recovery.py) | A network cleanup that never returns: HBC relaunches, or carries on if set to. |
 | [`dolphin_network_retry.py`](dolphin/dolphin_network_retry.py) | A failed network start is cleaned up, then retried without a reload. |
+| [`dolphin_network_slow.py`](dolphin/dolphin_network_slow.py) | A network that will not start, then a network worker that never returns: HBC keeps trying a fresh IOS from the menu, and comes back on the network. |
 | [`dolphin_ogc_crash.py`](dolphin/dolphin_ogc_crash.py) | Crash an agent app in Dolphin, and check the agent recorded it and handed the crash on to libogc's crash screen. |
 | [`dolphin_options_edges.py`](dolphin/dolphin_options_edges.py) | Options > Grid edges in Dolphin (PR 7): the retail WAD in a throwaway NAND. |
 | [`dolphin_remote_input.py`](dolphin/dolphin_remote_input.py) | The PC's pointer and buttons (HBCI, hbc.py send_input) in Dolphin: HOME opens the overlay with no remote, the PC's pointer moves on it and goes away 500 ms after the last snapshot, A on the HBC slot opens its menu, B and HOME close it again, and a snapshot in an unknown format gets EINVAL. |
@@ -101,6 +102,7 @@ test's own docstring: edit the docstring, then run the script.
 | [`dolphin_smoke.py`](dolphin/dolphin_smoke.py) | Boot the channel DOL in an isolated Dolphin profile and check it over TCP. |
 | [`dolphin_transfer_progress.py`](dolphin/dolphin_transfer_progress.py) | HBC's transfer line and its progress circle in Dolphin: the retail WAD in a throwaway NAND and an emulated SD card. |
 | [`dolphin_usbguard.py`](dolphin/dolphin_usbguard.py) | tests/apps/usbguard_app's `check` in Dolphin: with a healthy USB (Dolphin has no drive and nothing stuck), every sdk/usbguard wrapper answers as the plain call would. |
+| [`dolphin_warm_return.py`](dolphin/dolphin_warm_return.py) | HBC back in the same IOS after an app, several times over, in Dolphin. |
 | [`dolphin_way_out.py`](dolphin/dolphin_way_out.py) | The agent's way out (sdk/hbc_agent/way_out.c) in Dolphin, from the retail WAD installed in a throwaway profile, with tests/apps/agent_app's wayout mode: hbc_agent_fatal_now() with the agent's test bits, then the way HBC reports and the kept log's steps. |
 | [`dolphin_wpad_queue.py`](dolphin/dolphin_wpad_queue.py) | Check that every Wii Remote slot has a command queue, in Dolphin. |
 | [`run_all.py`](dolphin/run_all.py) | Run every Dolphin test one at a time and print a table of results and seconds. |
@@ -168,6 +170,7 @@ Through the bench queue (see [CONTRIBUTING.md](../CONTRIBUTING.md#testing)). Tes
 | [`nandput/`](apps/nandput/) | Put NAND files back from the SD card: the restore half of tests/apps/nandget, for undoing a test's writes to the Wii Menu's data (cdb.vff) or the WiiConnect24 mailboxes from a nandget backup. |
 | [`netblock/`](apps/netblock/) | Network block-size experiment: is the Wii's TCP throughput bound by the size of each IOS socket call? |
 | [`netlog_app/`](apps/netlog_app/) | Test app for the HBC network log: prints its arguments to the PC and exits. |
+| [`quit_test/`](apps/quit_test/) | Quit test: leaves as an app that keeps HBC's IOS does (<no_ios_reload/>). |
 | [`rtc_shift/`](apps/rtc_shift/) | Move the Wii's RTC (its battery-backed clock) by a number of seconds, then exit back to the loader. |
 | [`slotled_app/`](apps/slotled_app/) | Test app for sdk/slotled on a Wii (tests/wii/wii_slotled.py drives it). |
 | [`usbguard_app/`](apps/usbguard_app/) | Test app for sdk/usbguard on a Wii or in Dolphin (tests/dolphin/dolphin_usbguard.py drives the check; the stuck run is attended). |

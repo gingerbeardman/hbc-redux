@@ -183,6 +183,45 @@ int main(void) {
     netinit_boot(&rec);
     netinit_next(&rec);
     assert(rec.reserved == 0);
+    // The slow relaunches after the quick ones (2026-12-31): due by the time
+    // the network has been down, whatever the network worker does. frames()
+    // polls as the menu does, returning the ms until one is due.
+#define FRAMES(limit, up, input) ({ u64 from = now; bool due = false; \
+        while (!due && now - from < (limit)) { now += 20; due = netinit_slow_poll(now, up, input); } \
+        due ? (u32) (now - from) : 0; })
+    static const u32 pauses[] = {60000, 120000, 300000, 300000};
+    rec = (netinit_record) {HBC_NETINIT_MAGIC, 3, HBC_NETINIT_MAGIC ^ ~3u, 0};
+    now = 1000000;
+    for (unsigned i = 0; i < 4; i++) {
+        netinit_boot(&rec);
+        u32 waited = FRAMES(1000000, false, false);
+        assert(waited >= pauses[i] && waited <= pauses[i] + 40);
+        netinit_next(&rec);
+        assert(rec.relaunches == 4 + i);
+    }
+    // A start that came up but never held clears streak, not the run.
+    netinit_boot(&rec);
+    netinit_up();
+    assert(!FRAMES(299000, false, false) && FRAMES(2000, false, false));
+    netinit_next(&rec);
+    assert(rec.relaunches == 8);
+    // Up and listening: never; lost later: a new run, after a minute.
+    netinit_boot(&rec);
+    netinit_up();
+    assert(!FRAMES(1000000, true, false));
+    assert(!FRAMES(59000, false, false) && FRAMES(2000, false, false));
+    netinit_next(&rec);
+    assert(rec.relaunches == 1);
+    // Never while buttons are down, nor within 30 s of one, nor just after
+    // the menu was away (HOME, a dialog).
+    netinit_boot(&rec);
+    assert(!FRAMES(400000, false, true));
+    assert(!FRAMES(29000, false, false) && FRAMES(2000, false, false));
+    netinit_boot(&rec);
+    assert(!FRAMES(1000, false, false));
+    now += 400000;
+    assert(!netinit_slow_poll(now, false, false));
+    assert(!FRAMES(29000, false, false) && FRAMES(2000, false, false));
     return 0;
 }
 ''')

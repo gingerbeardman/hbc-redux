@@ -69,18 +69,33 @@ store_out:
 	sync
 	blr
 
-// stub.c is built -Os, where GCC restores registers through these libgcc
+// stub.c and ios.c are built -Os, where GCC restores registers through these libgcc
 // helpers (the 32-bit SVR4 ABI's _restgpr_N_x: r11 is the frame, restore
 // rN..r31 and the link register, pop the frame, return). libgcc's copies
 // bring an unwind table that would land on STUB_ADDR_MAGIC; the build fails
-// at link time if stub.c ever needs another N.
-	.globl	_restgpr_25_x, _restgpr_31_x
+// at link time if either file ever needs another N.
+	.globl	_restgpr_21_x, _restgpr_22_x, _restgpr_23_x
+	.globl	_restgpr_24_x, _restgpr_25_x, _restgpr_26_x, _restgpr_27_x
+	.globl	_restgpr_28_x, _restgpr_29_x, _restgpr_30_x, _restgpr_31_x
+_restgpr_21_x:
+	lwz	r21,-44(r11)
+_restgpr_22_x:
+	lwz	r22,-40(r11)
+_restgpr_23_x:
+	lwz	r23,-36(r11)
+_restgpr_24_x:
+	lwz	r24,-32(r11)
 _restgpr_25_x:
 	lwz	r25,-28(r11)
+_restgpr_26_x:
 	lwz	r26,-24(r11)
+_restgpr_27_x:
 	lwz	r27,-20(r11)
+_restgpr_28_x:
 	lwz	r28,-16(r11)
+_restgpr_29_x:
 	lwz	r29,-12(r11)
+_restgpr_30_x:
 	lwz	r30,-8(r11)
 _restgpr_31_x:
 	lwz	r31,-4(r11)

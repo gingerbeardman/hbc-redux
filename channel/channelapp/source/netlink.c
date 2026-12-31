@@ -7,6 +7,9 @@
 
 #include "netlink.h"
 #include "netdiag.h"
+#ifdef HBC_TEST_NCD_SILENT
+#include "netinit.h"
+#endif
 
 typedef enum {
 	ASK_IDLE = 0,
@@ -82,6 +85,12 @@ void netlink_ask(void) {
 	asked_at = gettime();
 	silence_logged = false;
 	state = ASK_BUSY;
+#ifdef HBC_TEST_NCD_SILENT
+	// Test builds only: NCD never answers after the quick relaunches.
+	if (netinit_relaunches() >= HBC_NET_FAST_RELAUNCHES &&
+			netinit_relaunches() < HBC_TEST_NET_LOOP)
+		return;
+#endif
 	res = IOS_OpenAsync(manage_path, 0, on_open, NULL);
 	if (res < 0)
 		answered(res, 0);
@@ -100,6 +109,11 @@ bool netlink_take(s32 *link, s32 *ncd) {
 	*ncd = answer_ncd;
 	state = ASK_IDLE;
 	return true;
+}
+
+bool netlink_silent(void) {
+	return state == ASK_BUSY &&
+		ticks_to_millisecs(gettime() - asked_at) >= HBC_NETLINK_TIMEOUT_MS;
 }
 
 void netlink_wait(u32 ms) {

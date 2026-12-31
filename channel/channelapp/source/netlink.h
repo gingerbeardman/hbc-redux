@@ -28,6 +28,10 @@ void netlink_ask(void);
 // Whether an answer has come that was not taken yet; if so *link is the link
 // status (netwatch.h) or a negative error, and *ncd NCD's own result.
 bool netlink_take(s32 *link, s32 *ncd);
+// IOS has left the question in flight unanswered for HBC_NETLINK_TIMEOUT_MS or
+// longer: its network is stuck, and starting it again in this IOS froze HBC
+// (192.168.1.247, 2026-12-31). True until the answer comes.
+bool netlink_silent(void);
 // Waits up to ms for the answer to the question in flight, if any.
 void netlink_wait(u32 ms);
 // Asks and waits: the link status, or a negative error; -ETIMEDOUT when IOS
