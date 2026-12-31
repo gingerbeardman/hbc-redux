@@ -178,6 +178,8 @@ class FakeHBC:
                   "time": int(time.time()) + self.clock}
             if self.next_result is not None:
                 st.update(proto=6, upload=self.upload)
+            if getattr(self, "proto", None) is not None:
+                st.update(proto=self.proto, device="sd")
             if getattr(self, "uptime_ms", None) is not None:
                 st["uptime_ms"] = self.uptime_ms
             if self.agent:
@@ -654,6 +656,62 @@ class HBCToolTest(unittest.TestCase):
         self.assertEqual(self.fake.upload_files[-3:],
                          ["Wii64/boot.dol", "netblock.elf", "Wii64/boot.dol"])
         self.assertEqual(self.fake.uploads[-1][1], b"boot.dol\0--diag\0\0")
+
+    def test_send_takes_no_ios_reload_from_the_app(self):
+        keeps = b"<app version='1'><name>X</name><no_ios_reload/></app>"
+        plain = b"<app version='1'><name>X</name><!-- <no_ios_reload/> --></app>"
+        apps = self.tmp / "apps" / "neiro"
+        apps.mkdir(parents=True)
+        build = self.tmp / "build"
+        build.mkdir()
+        for path in (apps / "boot.dol", build / "neiro.dol", build / "boot.dol"):
+            path.write_bytes(bytes(64))
+        self.fake.dirs |= {"sd:/apps", "sd:/apps/neiro"}
+        card = "sd:/apps/neiro/meta.xml"
+        self.fake.proto = 10
+        hbc._proto.clear()
+        self.addCleanup(hbc._proto.clear)
+        self.fake.next_result = {"result": "launched", "error": None, "text": ""}
+        self.addCleanup(lambda: vars(self.fake).update(proto=None, next_result=None))
+
+        def flags(*args):
+            before = len(self.fake.upload_flags)
+            self.cli("send", *map(str, args))
+            self.assertEqual(len(self.fake.upload_flags), before + 1)
+            return self.fake.upload_flags[-1]
+
+        # Nothing on the card: an IOS reload, as ever.
+        self.assertEqual(flags(apps / "boot.dol"), 0)
+        self.fake.files[card] = keeps
+        self.assertEqual(flags(apps / "boot.dol"), 2)
+        self.assertEqual(flags("--ios-reload", apps / "boot.dol"), 0)
+        # Only a file in apps/NAME says which app it is; --as says it for any.
+        self.assertEqual(flags(build / "neiro.dol"), 0)
+        self.assertEqual(flags(build / "boot.dol"), 0)
+        self.assertEqual(flags("--as", "neiro", build / "neiro.dol"), 2)
+        # The meta.xml beside the file belongs to that build: it goes first.
+        (apps / "meta.xml").write_bytes(plain)
+        self.assertEqual(flags(apps / "boot.dol"), 0)
+        self.assertEqual(flags("--as", "neiro", apps / "boot.dol"), 2)
+        (build / "meta.xml").write_bytes(keeps)
+        self.assertEqual(flags(build / "neiro.dol"), 2)
+        # A comment, or a broken file, is not a setting.
+        for data in (plain, b"<app><no_ios_reload/>", b""):
+            self.fake.files[card] = data
+            self.assertEqual(flags("--as", "neiro", build / "neiro.dol"), 0)
+        # --as names an app that is there, by its folder.
+        sent = len(self.fake.uploads)
+        for name in ("other", "../neiro", "", ".."):
+            with self.assertRaises(SystemExit):
+                self.cli("send", "--as", name, str(build / "neiro.dol"))
+        with self.assertRaises(SystemExit):
+            self.cli("send", "--as", "neiro", "--ios-reload", str(build / "neiro.dol"))
+        self.assertEqual(len(self.fake.uploads), sent)
+        # An HBC before protocol 10 does not know the flag.
+        self.fake.files[card] = keeps
+        self.fake.proto = 9
+        hbc._proto.clear()
+        self.assertEqual(flags("--as", "neiro", build / "neiro.dol"), 0)
 
     def test_upload_file_metadata_respects_the_63_byte_limit(self):
         # The HBCA length counts UTF-8 bytes, including its separator NUL.

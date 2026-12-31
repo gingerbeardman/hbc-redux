@@ -40,12 +40,14 @@ features on screen.
 **A network that recovers by itself**
 
 - A start that fails or hangs restarts HBC with a fresh IOS, at most 3 times
-  in a row (6 for a Wi-Fi that does not join). Before, HBC could sit there
-  with the network symbol pulsing for hours.
+  in a row (6 for a Wi-Fi that does not join), then after 1 minute, 2, and
+  every 5 while the menu is idle. Before, HBC could sit there with the
+  network symbol pulsing for hours.
 - While idle, HBC watches the link and its address, keeps the access point
   aware of it, and checks once a minute that its own port still answers.
 - Back from an app that kept HBC's IOS (`<no_ios_reload/>`), HBC starts
   without another IOS reload, which could leave the Wi-Fi down.
+  `hbc.py send` and `run` honour that setting too.
 - HOME > HBC > **Reload HBC** starts the channel again, and
   `sd:/hbc-network.log` records what the network did.
 

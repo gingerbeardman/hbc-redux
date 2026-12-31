@@ -60,6 +60,7 @@ static hbc_netlog_block kept;
 static char upload_name[64];
 static u16 upload_name_len;  // with the file after the name's NUL, if any
 static u32 upload_flags;
+static bool upload_keep_ios;     // the launched upload's, for main()
 static u64 upload_name_at;
 // What became of the last upload (HBCS "upload"), counted from 1.
 static struct {
@@ -582,7 +583,8 @@ bool devnet_handle(s32 s, const u8 *hdr, u32 client_ip) {
 	if (!memcmp(hdr, "HBCA", 4)) {
 		// The name of the Wiiload upload that follows, for the Message
 		// Board's play log: hbc.py sends the app's folder or file name.
-		// Flags (protocol 6): DEVNET_UPLOAD_YES installs a ZIP unasked.
+		// Flags (protocol 6): DEVNET_UPLOAD_YES installs a ZIP unasked,
+		// DEVNET_UPLOAD_KEEP_IOS (10) starts the app without an IOS reload.
 		// A NUL and the file may follow the name, for the receive dialog;
 		// an older HBC keeps it but reads only the name.
 		char name[sizeof(upload_name)];
@@ -776,8 +778,22 @@ void devnet_upload_result(const char *result, const char *error, const char *tex
 	// app's name goes on to the play log (devnet_take_upload_name).
 	if (strcmp(result, "launched"))
 		upload_name[0] = 0;
+	upload_keep_ios = !strcmp(result, "launched") && upload_name_at &&
+		diff_sec(upload_name_at, gettime()) < UPLOAD_NAME_TTL_S &&
+		(upload_flags & DEVNET_UPLOAD_KEEP_IOS);
 	upload_flags = 0;
 	_CPU_ISR_Restore(level);
+}
+
+bool devnet_take_upload_keep_ios(void) {
+	bool keep;
+	u32 level;
+
+	_CPU_ISR_Disable(level);
+	keep = upload_keep_ios;
+	upload_keep_ios = false;
+	_CPU_ISR_Restore(level);
+	return keep;
 }
 
 const char *devnet_lastlog_app(void) {

@@ -872,13 +872,9 @@ void main_real(void) {
 						if (!devnet_take_upload_name(launch_name, sizeof(launch_name)))
 							wiiload_name(launch_name, sizeof(launch_name), &ld_res);
 						strlcpy(launch_dir, ld_res.dirname, sizeof(launch_dir));
-#ifdef HBC_TEST_KEEPIOS
-						// Test builds only: a sent app named keepios... is
-						// launched as one with <no_ios_reload/>.
-						no_ios_reload = !strncmp(launch_name, "keepios", 7);
+						no_ios_reload = devnet_take_upload_keep_ios();
 						netdiag_event("Sent app '%s': %s", launch_name,
-							no_ios_reload ? "same IOS" : "IOS reload");
-#endif
+							no_ios_reload ? "same IOS, asked for" : "IOS reload");
 					}
 
 					break;

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """HBC back in the same IOS after an app, several times over, in Dolphin.
 
-Needs a WAD built with EXTRA_CFLAGS=-DHBC_TEST_KEEPIOS (docs/devnet.md), which
-launches an app sent as "keepios..." without an IOS reload, and
-tests/apps/quit_test. Sends the app with IOS kept (k) or reloaded (r), waits for
+Needs the release WAD and tests/apps/quit_test. Sends the app with IOS kept (k:
+HBCA's flag 2, as hbc.py does for <no_ios_reload/>) or reloaded (r), waits for
 HBC each time, then reads HBC's network log: every k must have come back in the
 same IOS, no exit may have got stuck, and every app must have run. Dolphin
 answers HBC's shutdown of USB whatever an app left open, so this cannot show the
@@ -48,7 +47,7 @@ def main():
         if not in_hbc(wii, 90):
             raise SystemExit("FAIL HBC did not start")
         for kind in kinds:
-            hbc.send(wii, str(app), [], name=("keepios" if kind == "k" else "reload") + " quit test")
+            hbc.send(wii, str(app), [], name="quit test", keep_ios=kind == "k")
             time.sleep(8)
             if not in_hbc(wii, 100):
                 break
@@ -61,10 +60,12 @@ def main():
         faults = dolphin.faults()
         dolphin.stop()
     same = len(re.findall(r"Return: same IOS", log))
+    kept = len(re.findall(r"Sent app .*: same IOS, asked for", log))
     stuck = re.findall(r"The last exit was stuck in: .*", log)
     checks = [
         (back == len(kinds), f"HBC came back {back} of {len(kinds)} times"),
         (same >= kinds.count("k"), f"{same} returns in the same IOS, {kinds.count('k')} asked for"),
+        (kept == kinds.count("k"), f"{kept} launches kept IOS, {kinds.count('k')} asked for"),
         (not stuck, f"no exit got stuck {stuck or ''}"),
         (runs.count("net_wait") == len(kinds), f"the app ran {runs.count('net_wait')} times"),
         (not faults, f"no faults in Dolphin's log {faults[:3] if faults else ''}"),

@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 import zlib
+from xml.etree import ElementTree
 
 # macOS: run under Apple's /usr/bin/python3. Local Network privacy lets it
 # reach the Wii; another python3 on PATH (Homebrew, pyenv) is often refused,
@@ -350,6 +351,16 @@ def exit_app(wii, seconds=90, app=None, force=False):
         raise
     hbc_wait(wii, seconds)
     return True
+
+
+def cli_keep_ios(wii, path, flags):
+    """send and run: sent_app_keeps_ios with the command's options, said aloud."""
+    if flags.get("as_app") is not None and flags.get("ios_reload"):
+        raise HBCError("--as and --ios-reload do not go together")
+    keep, why = sent_app_keeps_ios(wii, path, flags.get("as_app"), flags.get("ios_reload", False))
+    if why:
+        print(f"hbc.py: {why}", file=sys.stderr)
+    return keep
 
 
 def cli_exit_app(wii, flags, what):
@@ -1448,13 +1459,64 @@ def upload_file(path):
     return base
 
 
-UPLOAD_YES = 1  # HBCA flag: install a ZIP without asking
+UPLOAD_YES = 1       # HBCA flag: install a ZIP without asking
+UPLOAD_KEEP_IOS = 2  # HBCA flag (protocol 10): start the app in HBC's own IOS
 
 
-def send(wii, path, args, name=None, yes=False):
+def meta_keeps_ios(data):
+    """Whether a meta.xml (bytes) has <no_ios_reload/>, as HBC reads it for an
+    app started from its menu. A broken file has nothing."""
+    try:
+        root = ElementTree.fromstring(data)
+    except (ElementTree.ParseError, LookupError, ValueError):
+        return False
+    return root.tag == "app" and root.find(".//no_ios_reload") is not None
+
+
+def app_folder(path):
+    """NAME for an .../apps/NAME/boot.dol (or .elf), else None."""
+    folder, base = os.path.split(os.path.abspath(path))
+    parent, name = os.path.split(folder)
+    if base.lower() in ("boot.dol", "boot.elf") and os.path.basename(parent).lower() == "apps":
+        return name
+    return None
+
+
+def sent_app_keeps_ios(wii, path, folder=None, ios_reload=False):
+    """Whether to start the app at `path` without an IOS reload, and where that
+    comes from (None when nothing says so). A sent app has no meta.xml of its
+    own on the Wii, so its settings are, in this order: none with `ios_reload`;
+    apps/`folder` on the Wii's card, when named; the meta.xml beside the file;
+    apps/NAME on the card for an apps/NAME/boot.dol."""
+    if folder is not None and (not folder.strip(". ") or re.search(r'[/\\:*?"<>|]', folder)):
+        raise HBCError(f"--as wants the app's folder name under apps, not {folder!r}")
+    if ios_reload or path.lower().endswith(".zip"):
+        return False, None
+    beside = os.path.join(os.path.dirname(os.path.abspath(path)), "meta.xml")
+    if folder is None and os.path.isfile(beside):
+        keep, source = meta_keeps_ios(read_file(beside)), beside
+    else:
+        name = folder or app_folder(path)
+        if not name:
+            return False, None
+        st = status(wii)
+        source = f"{st.get('device') or 'sd'}:/apps/{name}/meta.xml"
+        try:
+            keep = meta_keeps_ios(get_file(wii, source))
+        except HBCError as error:
+            if folder is not None:
+                raise HBCError(f"--as {folder}: cannot read {source}: {error}") from None
+            return False, None
+    if keep and proto(wii) < 10:
+        return False, f"{source} has <no_ios_reload/>, but this HBC reloads IOS for every sent app"
+    return keep, f"{source} has <no_ios_reload/>: starting in the same IOS" if keep else None
+
+
+def send(wii, path, args, name=None, yes=False, keep_ios=False):
     """Wiiload path to HBC. `name` (default upload_name(path)) is what HBC's
     play log calls it, unless the app's own agent names it. `yes` installs a
-    ZIP without the question on the Wii (HBC 1.9.5 on)."""
+    ZIP without the question on the Wii (HBC 1.9.5 on). `keep_ios` starts the
+    app without an IOS reload (sent_app_keeps_ios; protocol 10)."""
     data = read_file(path)
     # The PC has CPU to spare, and the Wii's inflate cost does not depend on the level.
     packed = zlib.compress(data, 9)
@@ -1473,7 +1535,7 @@ def send(wii, path, args, name=None, yes=False):
     shown = upload_file(path).encode("utf-8")
     if label and len(label) + 1 + len(shown) <= 63:
         label += b"\0" + shown
-    flags = UPLOAD_YES if yes else 0
+    flags = (UPLOAD_YES if yes else 0) | (UPLOAD_KEEP_IOS if keep_ios else 0)
     if label or flags:
         try:
             request(wii, struct.pack(">4sHH", b"HBCA", len(label), flags), label)
@@ -1758,7 +1820,8 @@ hbc.py wait [SECONDS]
 Waits until HBC answers (default 90 s) and prints its version. Use it after
 rebooting the Wii or after an app returns to HBC.""",
     "run": """\
-hbc.py run [--name NAME] [--yes] [--app RUNNING | --force] FILE [ARGS...]
+hbc.py run [--name NAME] [--as APP | --ios-reload] [--yes]
+           [--app RUNNING | --force] FILE [ARGS...]
 
 Sends FILE (a .dol, .elf or .zip) to the Wii, starts it, and prints what it
 prints until it exits (or --timeout seconds pass). Arguments after FILE go
@@ -1784,13 +1847,20 @@ exits with status 3.
     hbc.py run build/myapp.dol level2
     hbc.py run build/myapp.dol -- --verbose""",
     "send": """\
-hbc.py send [--name NAME] [--yes] [--no-wait] [--app RUNNING | --force] FILE [ARGS...]
+hbc.py send [--name NAME] [--as APP | --ios-reload] [--yes] [--no-wait]
+            [--app RUNNING | --force] FILE [ARGS...]
 
 Sends FILE to the Wii and starts it, without waiting for output: Wiiload,
 like the devkitPro wiiload tool. A .zip is installed to the SD card after
 you confirm on the Wii, or at once with --yes. --name is the play log's
 name for it (see run). A running agent app is replaced only with --app NAME
 or --force, as for run.
+
+An app whose meta.xml has <no_ios_reload/> starts in HBC's own IOS, as from
+the menu, and HBC comes back with its Wi-Fi up (HBC protocol 10). send reads
+the meta.xml beside FILE, else for an apps/NAME/boot.dol the one in apps/NAME
+on the Wii's card, and says when it applies. --as APP uses apps/APP on the
+card for any FILE; --ios-reload reloads IOS whatever they say.
 
 send waits for HBC's verdict: if the Wii cannot load it (not a Wii app, a
 broken transfer, a ZIP declined or not answered within HBC's 10 s), send
@@ -2082,9 +2152,11 @@ COMMAND_FLAGS = {"-r": ("recursive", ("get", "put", "rm")),
                  "--replace": ("replace", ("mv", "rename")),
                  "--force": ("force", ("rm", "send", "run", "exit")),
                  "--yes": ("yes", ("send", "run")),
+                 "--ios-reload": ("ios_reload", ("send", "run")),
                  "--no-wait": ("no_wait", ("send",))}
 VALUE_FLAGS = {"--elf": ("elf", ("crash",)),
                "--name": ("name", ("send", "run")),
+               "--as": ("as_app", ("send", "run")),
                "--app": ("app", ("send", "run", "exit")),
                "--get": ("get", ("mii-db",))}
 
@@ -2200,8 +2272,9 @@ def main(argv=None):
             need(1, "FILE [ARG ...]")
             if cli_exit_app(wii, flags, "send"):
                 print("hbc.py: the running app exited to HBC", file=sys.stderr)
+            keep = cli_keep_ios(wii, args[0], flags)
             before = upload_seq(wii)
-            send(wii, args[0], args[1:], flags.get("name"), flags.get("yes", False))
+            send(wii, args[0], args[1:], flags.get("name"), flags.get("yes", False), keep)
             if before is not None:
                 quick = flags.get("no_wait", False)
                 result = check_outcome(upload_outcome(wii, before, NO_WAIT_SECONDS if quick else 60, quick))
@@ -2326,8 +2399,9 @@ def main(argv=None):
                     server.serve()
                     return
                 threading.Thread(target=server.serve, args=(True,), daemon=True).start()
+                keep = cli_keep_ios(wii, args[0], flags)
                 before = upload_seq(wii)
-                send(wii, args[0], args[1:], flags.get("name"), flags.get("yes", False))
+                send(wii, args[0], args[1:], flags.get("name"), flags.get("yes", False), keep)
                 if before is not None:
                     result = check_outcome(upload_outcome(wii, before))
                     if result != "launched":

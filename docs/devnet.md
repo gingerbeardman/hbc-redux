@@ -49,7 +49,7 @@ Error numbers are newlib's, not the host's: for example `EBADMSG` is 77 and
 | `HBCF` | op (1), flags (1), path length (2), size (4), 0 (4) | path, then the data for a put | see below |
 | `HBCN` | log port (2), zero | none | empty; sets the app log target |
 | `HBCC` | zero | none | empty; forgets the reported crash (protocol 3) |
-| `HBCA` | name length (u16 at 4), flags (u16 at 6) | the name, UTF-8, up to 63 bytes in all with an optional NUL and file after it | empty; the play log's name for the next Wiiload upload, kept 2 minutes (protocol 5). The receive dialog shows the file (hbc.py sends `<app>/boot.dol`) with the sender's address below, else the name; an older HBC reads the name alone. Flag 1 installs a ZIP upload without asking (protocol 6); the length may then be 0 |
+| `HBCA` | name length (u16 at 4), flags (u16 at 6) | the name, UTF-8, up to 63 bytes in all with an optional NUL and file after it | empty; the play log's name for the next Wiiload upload, kept 2 minutes (protocol 5). The receive dialog shows the file (hbc.py sends `<app>/boot.dol`) with the sender's address below, else the name; an older HBC reads the name alone. Flag 1 installs a ZIP upload without asking (protocol 6); flag 2 starts the app in HBC's own IOS, as `<no_ios_reload/>` does from the menu (protocol 10: hbc.py reads the app's `meta.xml`, HBC does not); the length may then be 0 |
 | `HBCL` | zero | none | the kept log: `HBCL 1 <why> <uptime_ms> <app>\n` then the text; `ENOENT` when there is none (protocol 4) |
 | `HBCM` | zero | none | HOME > HBC > Save Mii faces: copies the Wii Menu's `RFL_Res.dat` to `sd:/mii/RFL_Res.dat`, and (1.10.26) the Mii Channel's `maleBody.brres` and `femaleBody.brres` beside it (1.12.2: and its `effect_nigaoe.breff` and `.breft`, when it has them); the reply body is the message the toast shows, with status 0 or the error (HBC 1.10.20; [mii/README.md](mii/README.md#the-face-models-rfl_resdat)) |
 | `HBCQ` | zero | none | HOME > HBC > Save Mii database: copies `/shared2/menu/FaceLib/RFL_DB.dat` (read only) byte for byte to `sd:/mii/RFL_DB.dat`, through a `.part` file read back and checked; the reply body is the message the toast shows (the Mii count and the copy's CRC-32), with status 0 or the error (HBC 1.16.14) |
@@ -68,7 +68,7 @@ Error numbers are newlib's, not the host's: for example `EBADMSG` is 77 and
          "net_ms":1881,"disk_ms":3292,"cpu_ms":164}}
 ```
 
-`proto` is 9 when the file op `E` (tree and pattern delete) exists, 8 when the file op `A` and every FAT attribute in a listing exist, 7 when the file op `R` (rename and move) exists, 6 when `HBCA` takes flags and `upload` exists, 5 when `HBCA` exists, and 4 when `HBCL` and the crash fields
+`proto` is 10 when `HBCA`'s flag 2 exists, 9 when the file op `E` (tree and pattern delete) exists, 8 when the file op `A` and every FAT attribute in a listing exist, 7 when the file op `R` (rename and move) exists, 6 when `HBCA` takes flags and `upload` exists, 5 when `HBCA` exists, and 4 when `HBCL` and the crash fields
 `kind`, `code` and `reason` exist. It is 2 when the framed ops below exist, and 3 when `HBCC`, the
 `crash` field, and the in-app agent's `HBCX` exist. `device` is the mounted device
 that file requests can use; `inserted` also lists devices that were present
@@ -224,8 +224,6 @@ These build with `EXTRA_CFLAGS=-D...` and are for Dolphin or a bench Wii:
 - `HBC_TEST_USB_STUCK`: the USB check says `usb_stuck` whatever USB answers,
   so HBC takes the paths above. In Dolphin no EHCI port has a device and its
   NAND has no IOS80, so the remotes stay off.
-- `HBC_TEST_KEEPIOS`: an app sent with a name that starts `keepios` launches as
-  one with `<no_ios_reload/>`, for `tests/dolphin/dolphin_warm_return.py`.
 - `HBC_TEST_SD_STUCK`: a card that never answers as HBC leaves;
   `HBC_TEST_EXIT_STUCK`: an exit step that never ends (`exitguard.c`).
 - `HBC_TEST_BOOT_STALL`: a start-up call named `test stall` that takes 12 s,

@@ -11,8 +11,8 @@
 // 5 the name of the next Wiiload upload, for the play log (HBCA), 6 HBCA's
 // flags and each upload's result (HBCS "upload"), 7 the file op R (rename
 // and move), 8 the file op A and every FAT attribute in a listing, 9 the
-// tree and pattern delete (file op E).
-#define DEVNET_PROTO 9
+// tree and pattern delete (file op E), 10 HBCA's flag DEVNET_UPLOAD_KEEP_IOS.
+#define DEVNET_PROTO 10
 // Transfers run above the UI thread (64) and the loader's usual 48.
 #define DEVNET_THREAD_PRIO 80
 
@@ -41,7 +41,12 @@ bool devnet_take_upload_name(char *out, size_t size);
 bool devnet_upload_caption(char *out, size_t size);
 // HBCA's flags for the next upload, while its name would be kept.
 #define DEVNET_UPLOAD_YES 1 // install a ZIP without asking
+// Start the sent app in HBC's own IOS, as <no_ios_reload/> does from the menu.
+// The sender reads the app's meta.xml (hbc.py); HBC only does as it is told.
+#define DEVNET_UPLOAD_KEEP_IOS 2
 u32 devnet_upload_flags(void);
+// Whether the upload just launched came with DEVNET_UPLOAD_KEEP_IOS: taken once.
+bool devnet_take_upload_keep_ios(void);
 // What became of an upload, for HBCS "upload": result is "launched",
 // "installed", "theme", "declined" or "error"; error a short code for an
 // error ("receive", "not_wii_app", ...) and text the message HBC showed.
