@@ -1,7 +1,8 @@
 """HBC's self-check of its own port (channel/channelapp/source/selfcheck.h) on
 the PC: a listener dead from the start gets a fresh listener and Restart
 network, an outside connection proves the listener, and an IOS that never
-answers a connect to itself is left alone after SC_BLIND_MAX actions."""
+answers a connect to itself is acted on slowly after SC_BLIND_MAX actions, or
+once an outside connection has shown a miss to be a false alarm."""
 
 import os
 import pathlib
@@ -61,36 +62,59 @@ int main(void) {
     sc_started(&s);
     assert(sc_pass(&s));
 
-    // An outside connection between checks resets the streak.
+    // 192.168.1.247, 26.12.6: a miss, then the LAN gets through, three times;
+    // then the port dies. No more fresh listeners for false alarms, and Restart
+    // network once SC_SLOW_FIRST checks miss with nobody getting through.
     assert(fail(&s, SC_WHY_ACT) == SC_RELISTEN);
     sc_outside(&s);
+    assert(s.misses == 0 && s.doubt);
+    assert(fail(&s, SC_WHY_SLOW) == SC_NONE);
+    sc_outside(&s);
+    assert(fail(&s, SC_WHY_QUIET) == SC_NONE);
+    sc_outside(&s);
+    for (int i = 1; i < SC_SLOW_FIRST; i++)
+        assert(fail(&s, SC_WHY_QUIET) == SC_NONE);
+    assert(fail(&s, SC_WHY_SLOW_ACT) == SC_RESTART);
+    // The restart did not help: again after twice as many, never given up.
+    sc_begin(&s);
+    for (int i = 1; i < 2 * SC_SLOW_FIRST; i++)
+        assert(fail(&s, SC_WHY_QUIET) == SC_NONE);
+    assert(fail(&s, SC_WHY_SLOW_ACT) == SC_RESTART);
+    // Someone gets through: back to the first wait. A pass: trusted again.
+    sc_begin(&s);
+    sc_outside(&s);
+    for (int i = 1; i < SC_SLOW_FIRST; i++)
+        assert(fail(&s, SC_WHY_QUIET) == SC_NONE);
+    assert(fail(&s, SC_WHY_SLOW_ACT) == SC_RESTART);
+    sc_begin(&s);
     sc_started(&s);
-    assert(s.misses == 0);
-    assert(sc_fail(&s, &why) == SC_RELISTEN && why == SC_WHY_ACT);
+    assert(sc_pass(&s));
+    assert(!s.doubt);
+    assert(fail(&s, SC_WHY_ACT) == SC_RELISTEN);
+    sc_started(&s);
+    assert(sc_pass(&s));
 
-    // An IOS that never answers a connect to itself: SC_BLIND_MAX actions in a
-    // row, across restarts, then misses are logged once and then not at all.
+    // An IOS that never answers a connect to itself, idle for a day (a check
+    // each 76 s): SC_BLIND_MAX quick actions, then at most one an hour.
     sc_state n = {0};
-    int acts = 0, gave = 0, quiet = 0;
-    for (int start = 0; start < 6; start++) {
-        sc_begin(&n);
-        for (int i = 0; i < 4; i++) {
-            int w, a;
-            sc_started(&n);
-            a = sc_fail(&n, &w);
-            if (a != SC_NONE) acts++;
-            if (w == SC_WHY_GAVE_UP) gave++;
-            if (w == SC_WHY_QUIET) quiet++;
-            if (a == SC_RESTART) break;
+    int quick = 0, slow = 0, noted = 0, day = 24 * 3600 / 76, last = 0, gap = 0;
+    sc_begin(&n);
+    for (int i = 0; i < day; i++) {
+        int w, a;
+        sc_started(&n);
+        a = sc_fail(&n, &w);
+        if (w == SC_WHY_ACT) quick++;
+        if (w == SC_WHY_SLOW) noted++;
+        if (w == SC_WHY_SLOW_ACT) {
+            slow++;
+            gap = i - last;
+            last = i;
         }
+        if (a == SC_RESTART) sc_begin(&n);
     }
-    assert(acts == SC_BLIND_MAX);
-    assert(gave == 1 && quiet > 0);
-    // Outside connections alone do not reopen the actions...
-    sc_outside(&n);
-    sc_started(&n);
-    assert(sc_fail(&n, &why) == SC_NONE && why == SC_WHY_QUIET);
-    // ...a check that passes does.
+    assert(quick == SC_BLIND_MAX && noted == 1);
+    assert(slow > 20 && slow < 30 && gap == SC_SLOW_MAX);
+    // A check that passes makes it quick again.
     sc_started(&n);
     assert(sc_pass(&n));
     assert(fail(&n, SC_WHY_ACT) == SC_RELISTEN);

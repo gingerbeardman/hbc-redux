@@ -3,6 +3,10 @@
 One line per version, from the commit that set it. Findings, measurements and hardware
 results for each version are in [docs/history/](docs/history/).
 
+## 27.1 ([details](docs/history/27.1.md))
+
+- **27.1.0** (2027-01-01): HBC no longer gives up on its own port: when port 4299 stops answering and quick tries have not helped, or were false alarms, it does Restart network after about 5 minutes with no connection from the LAN, then at longer and longer gaps, up to about an hour
+
 ## 26.12 ([details](docs/history/26.12.md))
 
 - **26.12.6** (2026-12-31): an app sent with `hbc.py send` or `run` keeps HBC's IOS when its `meta.xml` has `<no_ios_reload/>`, so the Wi-Fi stays up; `--as APP` names its folder on the card, `--ios-reload` reloads anyway

@@ -44,7 +44,8 @@ features on screen.
   every 5 while the menu is idle. Before, HBC could sit there with the
   network symbol pulsing for hours.
 - While idle, HBC watches the link and its address, keeps the access point
-  aware of it, and checks once a minute that its own port still answers.
+  aware of it, and checks once a minute that its own port still answers. If
+  it stays silent, HBC restarts the network, and keeps trying.
 - Back from an app that kept HBC's IOS (`<no_ios_reload/>`), HBC starts
   without another IOS reload, which could leave the Wi-Fi down.
   `hbc.py send` and `run` honour that setting too.

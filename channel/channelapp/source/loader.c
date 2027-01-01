@@ -761,8 +761,9 @@ static void clients_flush (bool force) {
 // either, the first miss is only logged and the next two act. Up to
 // 1.16.12 nothing acted before a check passed, to leave alone an IOS that
 // will not connect to itself; on 192.168.1.224 that left a listener dead
-// from the start dark until a power cycle. SC_BLIND_MAX actions with no
-// check passing is now that guard. A transfer abandons a check in flight.
+// from the start dark until a power cycle. After SC_BLIND_MAX actions with no
+// check passing, or a false alarm, it acts slowly. A transfer abandons a check
+// in flight.
 // Every outside connection moves the next check SELFCHECK_PERIOD_MS on (it
 // shows the listener works), and makes a miss of the check in flight not
 // count.
@@ -771,7 +772,9 @@ static void clients_flush (bool force) {
 #define HBC_SELFCHECK 1
 #endif
 #define SELFCHECK_FIRST_MS 10000
+#ifndef SELFCHECK_PERIOD_MS
 #define SELFCHECK_PERIOD_MS 60000
+#endif
 #define SELFCHECK_TIMEOUT_MS 3000
 #define SELFCHECK_NONE SC_NONE
 #define SELFCHECK_RELISTEN SC_RELISTEN
@@ -812,7 +815,11 @@ static void selfcheck_addr (struct sockaddr_in *sa) {
 	memset(sa, 0, sizeof(*sa));
 	sa->sin_family = AF_INET;
 	sa->sin_len = sizeof(*sa);
+#ifdef HBC_TEST_SELFCHECK_MISS
+	sa->sin_port = htons(LD_TCP_PORT + 1);	// test builds: every check misses
+#else
 	sa->sin_port = htons(LD_TCP_PORT);
+#endif
 	sa->sin_addr.s_addr = net_ip;
 }
 
@@ -843,10 +850,16 @@ static int selfcheck_fail (s32 res) {
 		netdiag_event("Self-check: no answer (%d), nothing has reached the listener yet: "
 			"a fresh listener if the next check misses too", (int) res);
 		break;
-	case SC_WHY_GAVE_UP:
-		netdiag_event("Self-check: no answer (%d) after %u fresh listeners and restarts "
-			"with no check passing: not acting again until one passes", (int) res,
-			(unsigned) SC_BLIND_MAX);
+	case SC_WHY_SLOW:
+		netdiag_event("Self-check: no answer (%d), %s: Restart network only after %u "
+			"misses with no connection from the LAN", (int) res, selfcheck.doubt ?
+			"but the LAN got through after the last one" : "and acting has not helped",
+			(unsigned) selfcheck.slow_at);
+		break;
+	case SC_WHY_SLOW_ACT:
+		netdiag_event("Self-check: no answer (%d) and no connection from the LAN for a "
+			"while: Restart network (next after %u misses)", (int) res,
+			(unsigned) selfcheck.slow_at);
 		break;
 	case SC_WHY_ACT:
 		netdiag_event("Self-check: own listener silent (%d, %s), %u in a row, %s, "

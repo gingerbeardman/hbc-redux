@@ -197,6 +197,28 @@ Not known yet whether a connect from the Wii to itself goes through the
 path that stalls. Test: leave each Wii idle in HBC for 15 minutes, then
 connect, and look for "Self-check:" lines in `sd:/hbc-network.log`.
 
+On 2027-01-01 192.168.1.247 (26.12.6) was dark for 44 minutes while ping and
+`hbc.py find` answered, until Restart network by hand, which cured it at once.
+The self-check had stopped acting after three false alarms; 27.1.0 never stops
+([history/27.1.md](history/27.1.md)). Still open: why the port dies in IOS, and
+whether 27.1.0 brings back a port that is really dead. Look for "no connection
+from the LAN for a while: Restart network" in the log after the next outage.
+
+### HBC goes black when it restarts itself for the network
+
+Seen four times: 192.168.1.247 on 2026-12-31 (a test build), and 192.168.1.224
+on 2027-01-01 at 00:17 (26.12.6, after the Wi-Fi went quiet), 01:38 and 03:38
+(restart-loop test builds). Only a power cycle or Reset helps. Marks drawn by
+the test builds show HBC's stub at `0x80001800` running in the fresh IOS58 and
+getting no answer to any IPC request, 12 tries in a row, then spinning.
+
+Not the cause: how HBC clears `AHBPROT` before the reload. Unproven: IOS
+clearing the Broadway's IPC interrupt enables (`PPCCTRL`) after libogc set
+them. The same test build that hung after 41 restarts at night ran 477 clean
+by day, and two later ones ran 203 and about 1,045 clean, so a clean run
+proves nothing yet. Next step: a night run of a build that records `PPCCTRL`,
+sets it again, retries, and resets the Wii if that fails.
+
 ### More keyboard keys
 
 The keyboard works but needs a lot more bindings to feel right (Monty,
